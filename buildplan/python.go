@@ -3,6 +3,7 @@ package buildplan
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"path"
 	"regexp"
 	"slices"
@@ -565,4 +566,64 @@ func (r reader) pyRelease(p *Plan) (release, why, warning string) {
 		return "-m alembic upgrade head", "Alembic's migrations (alembic.ini): alembic upgrade head", ""
 	}
 	return "", "", ""
+}
+
+// pyScripts is where a Python bundle keeps the scripts its commands run
+// (pyAsTyped), relative to the release.
+const pyScripts = ".homeport/scripts"
+
+var (
+	pyInterpreter = regexp.MustCompile(`^python(3(\.\d+)?)?$`)
+	pyScriptName  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
+	pyOwnPort     = regexp.MustCompile(`(?:--port[= ]|-p |--bind[= ]\S*:|-b \S*:)(\d+)\b`)
+)
+
+// pyAsTyped makes each of a Python bundle's commands - its start command,
+// release commands, processes and crons - args to its interpreter, as a
+// person would type them: a leading python is the interpreter itself, and
+// a first word that's no option, .py file, path or file of the app's is a
+// script the app's dependencies install (flask, gunicorn, celery), copied
+// into the bundle from the build's Python and run from there. One none
+// installs fails the build, not the app's start.
+func (r reader) pyAsTyped(p *Plan) {
+	scripts := map[string]bool{}
+	fix := func(cmd string) string {
+		f := strings.Fields(cmd)
+		if len(f) == 0 {
+			return cmd
+		}
+		if pyInterpreter.MatchString(f[0]) {
+			f = f[1:]
+			if len(f) == 0 {
+				return cmd
+			}
+		} else if pyScriptName.MatchString(f[0]) && !strings.HasSuffix(f[0], ".py") && !r.exists(f[0]) {
+			scripts[f[0]] = true
+			f[0] = pyScripts + "/" + f[0]
+		}
+		return strings.Join(f, " ")
+	}
+	p.Run = fix(p.Run)
+	for i := range p.Release {
+		p.Release[i] = fix(p.Release[i])
+	}
+	for i := range p.Processes {
+		p.Processes[i].Run = fix(p.Processes[i].Run)
+	}
+	for i := range p.Crons {
+		p.Crons[i].Command = fix(p.Crons[i].Command)
+	}
+	if m := pyOwnPort.FindStringSubmatch(p.Run); m != nil {
+		p.Warnings = append(p.Warnings, "the start command listens on port "+m[1]+", but homeport sends the app's requests to $PORT: use $PORT in it, or the app won't be reached")
+	}
+	if len(scripts) == 0 {
+		return
+	}
+	cp := []string{"mkdir -p " + p.Artifact + "/" + pyScripts}
+	for _, s := range slices.Sorted(maps.Keys(scripts)) {
+		cp = append(cp, "{ [ -f "+pyBuild+"/python/bin/"+s+" ] || { echo 'homeport: a command of the app runs "+s+
+			", but none of its dependencies installs it: add it to them, or write the command as args to python (like -m "+s+")' >&2; exit 1; }; }",
+			"cp "+pyBuild+"/python/bin/"+s+" "+p.Artifact+"/"+pyScripts+"/"+s)
+	}
+	p.Command = join(append([]string{p.Command}, cp...)...)
 }

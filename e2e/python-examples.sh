@@ -24,10 +24,10 @@ check() { # name, what, ok
 }
 status() { curl -s -o /dev/null -w '%{http_code}' "$@" || true; }
 
-# build <name>: builds a copy of the example
+# build <name> [source]: builds a copy of the example (or of source)
 build() {
   local name=$1 dir="$work/$1"
-  cp -R "$examples/$name" "$dir"
+  cp -R "${2:-$examples/$name}" "$dir"
   "$hp" build-plan "$dir" > "$work/$name.plan.json"
   local image install command script
   image=$(jq -r .image "$work/$name.plan.json")
@@ -149,6 +149,20 @@ if build flask; then
   start flask -e WEB_CONCURRENCY=3 >/dev/null
   workers flask 3 "WEB_CONCURRENCY=3"
   stop flask
+fi
+
+# a start command as a person types it: the flask script its dependencies
+# install, run by the bundle's interpreter (not `python flask`, a file)
+typed="$work/flask-typed-src"
+cp -R "$examples/flask" "$typed"
+printf 'run: flask --app app run --host=0.0.0.0 --port=$PORT\n' > "$typed/homeport.yaml"
+if build flask-typed "$typed"; then
+  run=$(jq -r .run "$work/flask-typed.plan.json")
+  [ "$run" = ".homeport/scripts/flask --app app run --host=0.0.0.0 --port=\$PORT" ] && check flask-typed "run: the flask script" ok || check flask-typed "run: the flask script" "$run"
+  url=$(start flask-typed)
+  page flask-typed "$url/" '"framework":"flask"'
+  docker logs e2e-py-flask-typed > "$work/flask-typed.serve.log" 2>&1 || true
+  docker rm -f e2e-py-flask-typed >/dev/null 2>&1 || true
 fi
 
 # a uv.lock that pyproject.toml has moved past fails the build, saying so
