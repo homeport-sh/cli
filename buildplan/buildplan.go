@@ -725,6 +725,9 @@ func Detect(fsys fs.FS, s Settings) (Plan, error) {
 		return Plan{}, errStaticPackages
 	}
 	p.Packages = planPackages(packages)
+	if p.Toolchain == "python" && p.Kind == Bundle && p.assemble != "" {
+		r.pyAsTyped(&p) // commands as a person types them (python.go)
+	}
 	switch {
 	case s.Command != "":
 		p.Build = s.Command
