@@ -326,7 +326,7 @@ func (r reader) ssrFor(cfg fileConfig, s Settings) (ssr, error) {
 // bootstrap/ssr/ssr.mjs - where Inertia finds it, the only file there - and
 // the runtime, checked), what runs beside the web and .homeport/wrap.
 func ssrAssemble(b string, x ssr) string {
-	var steps []string
+	var steps, run []string // run: with an SSR bundle
 	// sized to the app's memory: the supervisor fills in %heap% (a quarter
 	// of HOMEPORT_MEMORY_MB) and %heapbytes%. Node's heap is capped there;
 	// Bun's (--smol, the JSC RAM size) is tuned to collect sooner, not capped
@@ -344,20 +344,17 @@ func ssrAssemble(b string, x ssr) string {
 			// its compile cache in the release's writable folder (boot.mjs)
 			beside = bin + " --max-old-space-size=%heap% --import ./" + bootFile + " bootstrap/ssr/ssr.mjs"
 		}
-		steps = append(steps,
-			// where Inertia looks for it, in its order
-			`{ s=; for f in bootstrap/ssr/ssr.js bootstrap/ssr/app.js bootstrap/ssr/ssr.mjs bootstrap/ssr/app.mjs; do if [ -f "$f" ]; then s=$f; break; fi; done; `+
-				`[ -n "$s" ] || { echo 'homeport: the SSR build made no bootstrap/ssr/ssr.js, app.js, ssr.mjs or app.mjs' >&2; exit 1; }; }`,
+		run = append(run,
 			// its packages in it: the bundle ships no node_modules
 			"rm -rf "+b+"/bootstrap/ssr && mkdir -p "+b+"/bootstrap/ssr "+b+"/.homeport",
 			`bun build "./$s" --target=node --format=esm --outfile=`+b+"/bootstrap/ssr/ssr.mjs")
 		if x.rt == "bun" {
-			steps = append(steps,
+			run = append(run,
 				"case $(uname -m) in x86_64) a=x64 ;; aarch64) a=aarch64 ;; *) echo \"homeport: no Bun for $(uname -m)\" >&2; exit 1 ;; esac",
 				"curl -fsSL https://registry.npmjs.org/@oven/bun-linux-$a/-/bun-linux-$a-"+BunVersion+".tgz | tar -xzO package/bin/bun > "+b+"/"+bin,
 				"chmod 755 "+b+"/"+bin, checkSum(b+"/"+bin, bunSum, "Bun"))
 		} else {
-			steps = append(steps,
+			run = append(run,
 				"case $(uname -m) in x86_64) a=x64 ;; aarch64) a=arm64 ;; *) echo \"homeport: no Node for $(uname -m)\" >&2; exit 1 ;; esac",
 				"curl -fsSL https://nodejs.org/dist/v"+x.version+"/node-v"+x.version+"-linux-$a.tar.gz | tar -xzO node-v"+x.version+"-linux-$a/bin/node > "+b+"/"+bin,
 				"chmod 755 "+b+"/"+bin, checkSum(b+"/"+bin, nodeSum(x.version), "Node"),
@@ -365,10 +362,18 @@ func ssrAssemble(b string, x ssr) string {
 				"mkdir -p "+b+"/"+CacheDir+" && echo "+CacheDir+" >> "+b+"/.homeport/writable")
 		}
 	}
-	steps = append(steps,
-		"printf '%s\\n' '"+beside+"' > "+b+"/"+supervise.BesideFile,
+	besideStep := "printf '%s\\n' '" + beside + "' > " + b + "/" + supervise.BesideFile
+	if x.out != "" {
+		// the project compiles its own renderer: it must have made it
+		return join(append(steps, besideStep, superviseWrap(b))...)
+	}
+	// Inertia's SSR is optional: with no SSR bundle - where Inertia looks for
+	// it, in its order - the app renders its pages in the browser, and
+	// nothing runs beside the web
+	return join("mkdir -p "+b+"/.homeport",
+		`s=; for f in bootstrap/ssr/ssr.js bootstrap/ssr/app.js bootstrap/ssr/ssr.mjs bootstrap/ssr/app.mjs; do if [ -f "$f" ]; then s=$f; break; fi; done`,
+		"if [ -n \"$s\" ]; then "+join(append(run, besideStep)...)+"; else echo 'homeport: no Inertia SSR bundle (bootstrap/ssr/ssr.js, app.js, ssr.mjs or app.mjs): pages render in the browser'; fi",
 		superviseWrap(b))
-	return join(steps...)
 }
 
 // reverbProcess adds Reverb's process to the plan, unless the app runs one of
