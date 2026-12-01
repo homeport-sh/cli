@@ -7,7 +7,7 @@
     "start": "node dist/server/entry.mjs"
   },
   "dependencies": {
-    "astro": "7.4.12",
-    "@astrojs/node": "11.1.13"
+    "astro": "7.4.13",
+    "@astrojs/node": "11.1.14"
   }
 }
