@@ -3,8 +3,8 @@ module github.com/homeport-sh/cli
 go 1.27.4
 
 require (
-	github.com/klauspost/compress v1.20.4
-	github.com/modelcontextprotocol/go-sdk v1.8.0
+	github.com/klauspost/compress v1.20.5
+	github.com/modelcontextprotocol/go-sdk v1.9.0
 	go.yaml.in/yaml/v3 v3.0.6
 )
 
