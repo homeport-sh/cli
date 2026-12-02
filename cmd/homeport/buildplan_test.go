@@ -127,6 +127,24 @@ func TestSymlinksInTheRepositoryAreNotFollowed(t *testing.T) {
 	}
 }
 
+// A folder in the repository that is a symlink is not followed either: a
+// root directory under it would otherwise read the builder's own files,
+// since the planner runs there as root.
+func TestSymlinkedFoldersInTheRepositoryAreNotFollowed(t *testing.T) {
+	outside := repo(t, map[string]string{
+		"app/package.json":  `{"scripts":{"build":"bun build --compile index.ts --outfile server"}}`,
+		"app/bun.lock":      "{}",
+		"app/homeport.yaml": "run: ./server\n",
+	})
+	dir := t.TempDir()
+	if err := os.Symlink(outside, filepath.Join(dir, "a")); err != nil {
+		t.Fatal(err)
+	}
+	if p, err := planBuild(dir, buildplan.Settings{Root: "a/app"}); err == nil {
+		t.Fatalf("read through a symlinked folder: %+v", p)
+	}
+}
+
 // A hosted app runs sandboxed, so the plan carries how it runs from the same
 // homeport.yaml: run, the release command and processes, checked by the
 // sandbox's rules (args to ./bin, no shell).

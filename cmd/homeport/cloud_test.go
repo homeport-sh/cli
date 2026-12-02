@@ -983,6 +983,48 @@ func TestATokenGoesOnlyWhereItWasGiven(t *testing.T) {
 	}
 }
 
+// The browser is handed only a web page: the addresses come from the API, and
+// a file:// path, an app's own scheme or a leading "-" (an option to open)
+// would reach the opener. Refused, the address is said for the person to
+// open themselves. A stub opener stands in for the real one.
+func TestOnlyAWebPageIsOpened(t *testing.T) {
+	bin := t.TempDir()
+	opened := filepath.Join(t.TempDir(), "opened")
+	stub := "#!/bin/sh\necho \"$@\" >> " + opened + "\n"
+	for _, name := range []string{"open", "xdg-open"} {
+		if err := os.WriteFile(filepath.Join(bin, name), []byte(stub), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", bin)
+	t.Setenv("DISPLAY", ":0")
+	for _, u := range []string{
+		"file:///etc/passwd",
+		"vscode://open?file=x",
+		"-a Calculator",
+		"http://example.com/device",
+		"https:///no-host",
+		"javascript:alert(1)",
+	} {
+		if err := openBrowser(u); err == nil || !strings.Contains(err.Error(), u) {
+			t.Errorf("%q: %v", u, err)
+		}
+	}
+	for _, u := range []string{"https://homeport.sh/device?code=AB", "http://127.0.0.1:8080/device", "http://localhost/x"} {
+		if err := openBrowser(u); err != nil {
+			t.Errorf("%q: %v", u, err)
+		}
+	}
+	// the opener is started, not waited for
+	var b []byte
+	for deadline := time.Now().Add(5 * time.Second); strings.Count(string(b), "\n") < 3 && time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		b, _ = os.ReadFile(opened)
+	}
+	if got := strings.Count(string(b), "\n"); got != 3 || strings.Contains(string(b), "file:") || strings.Contains(string(b), "Calculator") {
+		t.Fatalf("opened:\n%s", b)
+	}
+}
+
 // Without a terminal, a question with a default takes it: CI and the MCP
 // server link production without --env.
 func TestWithoutATerminalTheDefaultIsTaken(t *testing.T) {

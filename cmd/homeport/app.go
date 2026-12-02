@@ -173,14 +173,24 @@ func checkBase(base string) error {
 	if err != nil || u.Host == "" {
 		return usageErr("HOMEPORT_API %q isn't an address", base)
 	}
-	if u.Scheme == "https" {
-		return nil
-	}
-	host := u.Hostname()
-	if ip, err := netip.ParseAddr(host); u.Scheme == "http" && (host == "localhost" || err == nil && ip.IsLoopback()) {
+	if webAddress(u) {
 		return nil
 	}
 	return usageErr("HOMEPORT_API must be https (or http on this computer): %s", base)
+}
+
+// webAddress: https, or http on this computer alone - what the CLI will send
+// a token to, or hand the browser.
+func webAddress(u *url.URL) bool {
+	if u.Host == "" {
+		return false
+	}
+	if u.Scheme == "https" {
+		return true
+	}
+	host := u.Hostname()
+	ip, err := netip.ParseAddr(host)
+	return u.Scheme == "http" && (host == "localhost" || err == nil && ip.IsLoopback())
 }
 
 func userAgent() string {
@@ -274,16 +284,22 @@ func sleepCtx(ctx context.Context, d time.Duration) error {
 	}
 }
 
-// openBrowser opens url in the person's browser, if there's one to open.
-func openBrowser(url string) error {
+// openBrowser opens addr in the person's browser, if there's one to open.
+// The address comes from the API, so only a web page is opened: a file://
+// path, an app's own scheme or a leading "-" (an option to open) is refused,
+// and the caller says the address instead.
+func openBrowser(addr string) error {
+	if u, err := url.Parse(addr); err != nil || !webAddress(u) {
+		return fmt.Errorf("not opening %s: not an https address", addr)
+	}
 	switch runtime.GOOS {
 	case "darwin":
-		return exec.Command("open", url).Start()
+		return exec.Command("open", addr).Start()
 	case "linux":
 		if os.Getenv("DISPLAY") == "" && os.Getenv("WAYLAND_DISPLAY") == "" {
 			return errors.New("no display")
 		}
-		return exec.Command("xdg-open", url).Start()
+		return exec.Command("xdg-open", addr).Start()
 	}
 	return errors.New("no browser to open")
 }
