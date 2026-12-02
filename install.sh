@@ -44,18 +44,19 @@ trap 'rm -rf "$tmp"' EXIT
 printf 'downloading %s %s (%s/%s)...\n' "$BIN" "$ver" "$os" "$arch"
 curl -fsSL "$base/$archive" -o "$tmp/$archive" || err "download failed: $base/$archive"
 
-# --- verify checksum (best-effort; warn if no sha tool) ---
-if curl -fsSL "$base/checksums.txt" -o "$tmp/checksums.txt" 2>/dev/null; then
-  want=$(grep " $archive\$" "$tmp/checksums.txt" | awk '{print $1}')
-  if [ -n "$want" ]; then
-    if command -v sha256sum >/dev/null 2>&1; then
-      got=$(sha256sum "$tmp/$archive" | awk '{print $1}')
-    elif command -v shasum >/dev/null 2>&1; then
-      got=$(shasum -a 256 "$tmp/$archive" | awk '{print $1}')
-    fi
-    [ -z "${got:-}" ] || [ "$got" = "$want" ] || err "checksum mismatch — refusing to install"
-  fi
+# --- verify checksum: a download that can't be checked isn't installed ---
+curl -fsSL "$base/checksums.txt" -o "$tmp/checksums.txt" \
+  || err "could not download $base/checksums.txt to verify the download — refusing to install"
+want=$(grep " $archive\$" "$tmp/checksums.txt" | awk '{print $1}')
+[ -n "$want" ] || err "checksums.txt has no checksum for $archive — refusing to install"
+if command -v sha256sum >/dev/null 2>&1; then
+  got=$(sha256sum "$tmp/$archive" | awk '{print $1}')
+elif command -v shasum >/dev/null 2>&1; then
+  got=$(shasum -a 256 "$tmp/$archive" | awk '{print $1}')
+else
+  err "need sha256sum or shasum to verify the download — install one (coreutils, or perl for shasum) and run this again"
 fi
+[ "$got" = "$want" ] || err "checksum mismatch — refusing to install"
 
 tar -xzf "$tmp/$archive" -C "$tmp" || err "extract failed"
 [ -f "$tmp/$BIN" ] || err "archive did not contain the $BIN binary"

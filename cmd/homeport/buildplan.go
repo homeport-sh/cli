@@ -113,9 +113,15 @@ func checkoutMember(dir string) (top, rel string) {
 // planBuild reads a repository and runs nothing from it: its files are
 // untrusted. A ${VAR} stays literal, for the build's own shell to expand. How
 // a binary runs is checked by the sandbox's rules, since a hosted app always
-// runs in one.
+// runs in one. It reads through an os.Root, not os.DirFS: DirFS follows a
+// symlinked folder anywhere, and on a builder this runs as root.
 func planBuild(dir string, s buildplan.Settings) (buildplan.Plan, error) {
-	p, err := buildplan.Detect(os.DirFS(dir), s)
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return buildplan.Plan{}, err
+	}
+	defer root.Close()
+	p, err := buildplan.Detect(root.FS(), s)
 	if err != nil {
 		return buildplan.Plan{}, err
 	}
