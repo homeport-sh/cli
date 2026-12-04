@@ -1,6 +1,7 @@
 package buildplan_test
 
 import (
+	"os/exec"
 	"slices"
 	"strings"
 	"testing"
@@ -367,5 +368,29 @@ func TestALaravelAppsViewsAreCachedAsItsReleaseRuns(t *testing.T) {
 	// a static site runs nothing
 	if p := detect(t, laravel(nil, "homeport.yaml", "static: public\n"), buildplan.Settings{}); p.Release.String() != "" {
 		t.Errorf("static: %q", p.Release)
+	}
+}
+
+// A failed install stops a Laravel build there, with the install's own
+// error: the builder runs install && command, so the caches' fallback must
+// not catch what came before it. (eats, 2026-11-29: composer's platform
+// check failed, and the build said only that it had no Laravel caches and
+// no SSR bundle.)
+func TestAFailedInstallIsntTakenForTheLaravelCaches(t *testing.T) {
+	apps := map[string]map[string]string{
+		"inertia ssr": laravel([]string{inertia}, "package.json", `{"type":"module","scripts":{"build":"vite build","build:ssr":"vite build && vite build --ssr"}}`,
+			"package-lock.json", "{}"),
+		"laravel": {"composer.json": `{"require":{"laravel/framework":"^13.0"}}`, "composer.lock": "{}"},
+		"plain php": {"composer.json": `{"require":{}}`, "composer.lock": "{}", "index.php": "<?php echo 1;"},
+	}
+	for name, files := range apps {
+		p := detect(t, files, buildplan.Settings{})
+		if p.Install == "" {
+			t.Fatalf("%s: no install", name)
+		}
+		out, err := exec.Command("sh", "-c", "false && echo installed && "+p.Command).CombinedOutput()
+		if err == nil || len(out) != 0 {
+			t.Errorf("%s: the build went on past a failed install (err %v):\n%s", name, err, out)
+		}
 	}
 }

@@ -331,8 +331,10 @@ const (
 // views compiled here would never be read: the release command compiles
 // them, where the app serves from (laravel.go). An app whose artisan needs its
 // environment to boot is built without the caches, as before, and says so.
-const LaravelCaches = "php artisan event:cache && php artisan route:cache" +
-	" || echo \"homeport: built without Laravel's event and route caches (artisan couldn't make them here); the app runs without them\" >&2"
+// Braced, so its fallback catches only artisan's failure: the builder runs
+// install && command, and a failed install must stop the build.
+const LaravelCaches = "{ php artisan event:cache && php artisan route:cache" +
+	" || echo \"homeport: built without Laravel's event and route caches (artisan couldn't make them here); the app runs without them\" >&2; }"
 
 // SiteFolders are where a build's static site lands, tried in order when a
 // guessed binary isn't there.
