@@ -302,8 +302,8 @@ func TestAPHPAppShipsAsABundle(t *testing.T) {
 // without them, as before. Other PHP apps and a build command a person set
 // are left as they are.
 func TestALaravelAppIsBuiltWithItsCaches(t *testing.T) {
-	const caches = "php artisan event:cache && php artisan route:cache" +
-		" || echo \"homeport: built without Laravel's event and route caches (artisan couldn't make them here); the app runs without them\" >&2"
+	const caches = "{ php artisan event:cache && php artisan route:cache" +
+		" || echo \"homeport: built without Laravel's event and route caches (artisan couldn't make them here); the app runs without them\" >&2; }"
 	laravel := map[string]string{"composer.json": `{"require":{"laravel/framework":"^13.0"}}`, "composer.lock": "{}"}
 	p := detect(t, laravel, buildplan.Settings{})
 	// (and the release runner that compiles its views after: laravel.go)

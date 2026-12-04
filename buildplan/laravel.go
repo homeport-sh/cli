@@ -371,7 +371,8 @@ func ssrAssemble(b string, x ssr) string {
 	// it, in its order - the app renders its pages in the browser, and
 	// nothing runs beside the web
 	return join("mkdir -p "+b+"/.homeport",
-		`s=; for f in bootstrap/ssr/ssr.js bootstrap/ssr/app.js bootstrap/ssr/ssr.mjs bootstrap/ssr/app.mjs; do if [ -f "$f" ]; then s=$f; break; fi; done`,
+		// braced: a bare "s=;" would end the && chain the step sits in
+		`{ s=; for f in bootstrap/ssr/ssr.js bootstrap/ssr/app.js bootstrap/ssr/ssr.mjs bootstrap/ssr/app.mjs; do if [ -f "$f" ]; then s=$f; break; fi; done; }`,
 		"if [ -n \"$s\" ]; then "+join(append(run, besideStep)...)+"; else echo 'homeport: no Inertia SSR bundle (bootstrap/ssr/ssr.js, app.js, ssr.mjs or app.mjs): pages render in the browser'; fi",
 		superviseWrap(b))
 }
