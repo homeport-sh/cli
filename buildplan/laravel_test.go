@@ -1,6 +1,7 @@
 package buildplan_test
 
 import (
+	"fmt"
 	"os/exec"
 	"slices"
 	"strings"
@@ -380,7 +381,7 @@ func TestAFailedInstallIsntTakenForTheLaravelCaches(t *testing.T) {
 	apps := map[string]map[string]string{
 		"inertia ssr": laravel([]string{inertia}, "package.json", `{"type":"module","scripts":{"build":"vite build","build:ssr":"vite build && vite build --ssr"}}`,
 			"package-lock.json", "{}"),
-		"laravel": {"composer.json": `{"require":{"laravel/framework":"^13.0"}}`, "composer.lock": "{}"},
+		"laravel":   {"composer.json": `{"require":{"laravel/framework":"^13.0"}}`, "composer.lock": "{}"},
 		"plain php": {"composer.json": `{"require":{}}`, "composer.lock": "{}", "index.php": "<?php echo 1;"},
 	}
 	for name, files := range apps {
@@ -392,5 +393,34 @@ func TestAFailedInstallIsntTakenForTheLaravelCaches(t *testing.T) {
 		if err == nil || len(out) != 0 {
 			t.Errorf("%s: the build went on past a failed install (err %v):\n%s", name, err, out)
 		}
+	}
+}
+
+// A Laravel app is health-checked where it says its health route is - the
+// health: of bootstrap/app.php, /up in every new app - which answers once
+// the app boots, without a page's database queries or session. None said
+// leaves the default (/); beside rsc-kit the renderer answers paths not the
+// backend's, so it's left too; and homeport.yaml's health: wins.
+func TestLaravelIsHealthCheckedOnItsHealthRoute(t *testing.T) {
+	const app = "<?php\n\nreturn Application::configure(basePath: dirname(__DIR__))\n" +
+		"    ->withRouting(\n        web: __DIR__.'/../routes/web.php',\n        commands: __DIR__.'/../routes/console.php',\n        health: %s,\n    )\n    ->create();\n"
+	for name, c := range map[string]struct {
+		files map[string]string
+		want  string
+	}{
+		"/up":                     {laravel(nil, "bootstrap/app.php", fmt.Sprintf(app, "'/up'")), "/up"},
+		"its own path":            {laravel(nil, "bootstrap/app.php", fmt.Sprintf(app, `"/healthz"`)), "/healthz"},
+		"none said":               {laravel(nil, "bootstrap/app.php", "<?php\n\nreturn Application::configure(basePath: dirname(__DIR__))->create();\n"), ""},
+		"no bootstrap/app.php":    {laravel(nil), ""},
+		"a path homeport refuses": {laravel(nil, "bootstrap/app.php", fmt.Sprintf(app, "'/up?x=1'")), ""},
+		"beside rsc-kit":          {laravel(nil, "bootstrap/app.php", fmt.Sprintf(app, "'/up'"), "package.json", `{"scripts":{"build":"vite build"},"dependencies":{"@rsc-kit/core":"0.35.0"}}`, "bun.lock", "{}"), ""},
+		"homeport.yaml's wins":    {laravel(nil, "bootstrap/app.php", fmt.Sprintf(app, "'/up'"), "homeport.yaml", "health: /ready\n"), "/ready"},
+	} {
+		if got := detect(t, c.files, buildplan.Settings{}).Health; got != c.want {
+			t.Errorf("%s: health %q, want %q", name, got, c.want)
+		}
+	}
+	if !slices.Contains(buildplan.Files(), "bootstrap/app.php") {
+		t.Error("a control plane doesn't fetch bootstrap/app.php")
 	}
 }

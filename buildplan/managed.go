@@ -70,6 +70,8 @@ var managed = []ManagedVar{
 		Why: "Next.js: tells deploys apart, so a page from an older deploy reloads instead of failing; set for each deploy"},
 	{Name: "NEXT_SERVER_ACTIONS_ENCRYPTION_KEY", Make: MakeKey, Available: envfile.Build, Fixed: true,
 		Why: "Next.js server actions: the same key on every build keeps forms in open tabs working across deploys"},
+	{Name: "OCTANE_SERVER", Make: MakeValue, Value: "frankenphp", Available: envfile.Runtime,
+		Why: "Laravel Octane: it runs on FrankenPHP here, the only server homeport has (Octane's own default is roadrunner)"},
 	{Name: "RSC_ACTION_ENCRYPTION_KEY", Make: MakeKey, Available: envfile.Build, Fixed: true,
 		Why: "React server actions (@vitejs/plugin-rsc): the same key on every build keeps forms in open tabs working across deploys. " +
 			"rsc-kit reads it; another framework needs rsc({ defineEncryptionKey: \"process.env.RSC_ACTION_ENCRYPTION_KEY\" })"},
@@ -112,8 +114,9 @@ const maxLockfile = 64 << 20
 // repository), at s's root, sorted by name: told from its package.json and
 // its lockfile (its workspace's, for a member), so a framework that depends
 // on @vitejs/plugin-rsc counts too; and Laravel's from its composer.json,
-// alone or beside rsc-kit (its log channel, and its URL, which a control
-// plane fills in). None for another app.
+// alone or beside rsc-kit (its log channel, its URL, which a control plane
+// fills in, and its Octane server when it's served through Octane). None for
+// another app.
 func ManagedVars(fsys fs.FS, s Settings) []ManagedVar {
 	r := reader{fsys: fsys, root: "."}
 	if s.Root != "" {
@@ -124,6 +127,10 @@ func ManagedVars(fsys fs.FS, s Settings) []ManagedVar {
 	want := map[string]bool{}
 	if r.requires("laravel/framework") {
 		want["LOG_CHANNEL"], want["APP_URL"] = true, true
+		// served through Octane as the plan decides, so the two never disagree
+		if p, err := Detect(fsys, s); err == nil && p.Octane {
+			want["OCTANE_SERVER"] = true
+		}
 	}
 	if deps := r.deps(); deps != nil {
 		r.jsManaged(deps, want)

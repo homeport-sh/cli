@@ -346,7 +346,7 @@ var SiteFolders = []string{"build", "dist", "out"}
 // app's app/ and database/migrations, which its queue's detection scans
 // (queue.go): the builder's plan says what that found.
 func Files() []string {
-	return slices.Concat([]string{ConfigFile, "go.mod", "composer.json", "composer.lock", "index.php", "public/index.php", "package.json", "bun.lock", "bun.lockb",
+	return slices.Concat([]string{ConfigFile, "go.mod", "composer.json", "composer.lock", "index.php", "public/index.php", laravelBootstrap, "package.json", "bun.lock", "bun.lockb",
 		"package-lock.json", "npm-shrinkwrap.json", "pnpm-lock.yaml", "yarn.lock", ".nvmrc", ".node-version", ".bun-version", "index.html",
 		"astro.config.mjs", "astro.config.ts", "astro.config.js", "astro.config.mts"}, svelteConfigs, nextConfigs, nuxtConfigs, nitroConfigs, releaseFiles(), pythonFiles(), rustFiles(), queueFiles(), apiForeign)
 }
@@ -742,6 +742,9 @@ func Detect(fsys fs.FS, s Settings) (Plan, error) {
 	}
 	if err := shipEnv(&p); err != nil {
 		return Plan{}, err
+	}
+	if php && !p.Backend && r.requires("laravel/framework") {
+		p.Health = r.laravelHealth() // beside rsc-kit, the renderer answers it: left
 	}
 	if cfg.Health != "" {
 		p.Health = cfg.Health // whatever runs, the file's: a site's cleared below

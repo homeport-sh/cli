@@ -34,7 +34,10 @@ processes:
 check asks for, like `health: /healthz`: a path on the app, starting with
 `/`, no query or spaces, no `..`, at most 200 characters. On the platform
 the file's wins over the environment's setting; unset, the setting's is
-used, else `/`.
+used, else `/`. A Laravel app's detected path is its health route, the
+`health:` that `bootstrap/app.php` names (`/up` in every new app), which a
+control plane offers as a new app's setting; not beside rsc-kit, whose
+renderer answers paths that aren't the backend's.
 
 | Files | Toolchain | Produces |
 |---|---|---|
@@ -477,6 +480,9 @@ FrankenPHP as `bin`. Nothing is compiled per app. It's served by the
 bundle's own config for FrankenPHP (`run --config .homeport/web.caddyfile
 --adapter caddyfile`: its document root on `$PORT`), or, when it requires
 `laravel/octane`, through Octane's worker in FrankenPHP's worker mode.
+FrankenPHP is the only server Octane runs on here (no Swoole or
+RoadRunner), so an app served through Octane is given
+`OCTANE_SERVER=frankenphp` where it sets none.
 
 | The app | Document root |
 |---|---|

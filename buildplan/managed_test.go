@@ -143,7 +143,7 @@ func TestAManagedNameIsKnownWithoutTheApp(t *testing.T) {
 		}
 	}
 	names := buildplan.ManagedNames()
-	if !slices.IsSorted(names) || len(names) != 8 {
+	if !slices.IsSorted(names) || len(names) != 9 {
 		t.Errorf("ManagedNames = %v", names)
 	}
 	// homeport's keys are build variables: a build may take every one
@@ -211,6 +211,43 @@ func TestOnlyAKeyIsSecret(t *testing.T) {
 	for n, secret := range map[string]bool{"NEXT_SERVER_ACTIONS_ENCRYPTION_KEY": true, "RSC_SIGNING_SECRET": true, "LOG_CHANNEL": false, "APP_URL": false} {
 		if m, _ := buildplan.Managed(n); m.Secret() != secret {
 			t.Errorf("%s: secret %v, want %v", n, m.Secret(), secret)
+		}
+	}
+}
+
+// Octane runs on FrankenPHP here, the only server homeport has, so an app
+// served through Octane is told so: OCTANE_SERVER=frankenphp, where Octane's
+// own default is roadrunner. Whether it's served through Octane is the plan's
+// decision (Detect), so the variable never disagrees with the start command:
+// not when Octane is switched off, nor under a start command of a person's.
+func TestOctaneIsToldItRunsOnFrankenPHP(t *testing.T) {
+	off, on := false, true
+	octane := laravel([]string{"laravel/octane"})
+	for name, c := range map[string]struct {
+		files map[string]string
+		s     buildplan.Settings
+		want  bool
+	}{
+		"requires Octane":            {octane, buildplan.Settings{}, true},
+		"Octane switched on":         {octane, buildplan.Settings{Octane: &on}, true},
+		"Octane switched off":        {octane, buildplan.Settings{Octane: &off}, false},
+		"a start command of its own": {octane, buildplan.Settings{Run: "php-server"}, false},
+		"Laravel without Octane":     {laravel(nil), buildplan.Settings{}, false},
+		"Octane beside rsc-kit": {laravel([]string{"laravel/octane"}, "package.json", `{"scripts":{"build":"vite build"},"dependencies":{"@rsc-kit/core":"0.35.0"}}`, "bun.lock", "{}"),
+			buildplan.Settings{}, true},
+	} {
+		var got *buildplan.ManagedVar
+		for _, m := range buildplan.ManagedVars(repo(c.files), c.s) {
+			if m.Name == "OCTANE_SERVER" {
+				got = &m
+			}
+		}
+		if (got != nil) != c.want {
+			t.Errorf("%s: OCTANE_SERVER set %v, want %v", name, got != nil, c.want)
+			continue
+		}
+		if got != nil && (got.Make != buildplan.MakeValue || got.Value != "frankenphp" || got.Available != envfile.Runtime || got.Secret()) {
+			t.Errorf("%s: %+v", name, *got)
 		}
 	}
 }
