@@ -79,6 +79,8 @@ var managed = []ManagedVar{
 		Why: "rsc-kit beside a backend: proves the renderer's calls to the backend, and the backend's to it, the same on every copy of the app"},
 	{Name: "RSC_SIGNING_SECRET", Make: MakeKey, Available: envfile.Runtime, Previous: "RSC_SIGNING_SECRET_PREVIOUS",
 		Why: "rsc-kit: signs what a page watches for changes, the same on every copy of the app"},
+	{Name: "RSC_TRUST_FORWARDED", Make: MakeValue, Value: "1", Available: envfile.Runtime,
+		Why: "rsc-kit: trusts the one proxy in front of the app, homeport's, so requestClientIp() is the visitor's address"},
 }
 
 // Managed is homeport's entry for a name, whatever the app: how a control
@@ -158,7 +160,9 @@ func (r reader) jsManaged(deps map[string]bool, want map[string]bool) {
 		want["RSC_ACTION_ENCRYPTION_KEY"] = true
 	}
 	if deps["@rsc-kit/core"] {
-		want["RSC_SIGNING_SECRET"] = true
+		// homeport's proxy writes the visitor's address as the whole
+		// X-Forwarded-For (overwriting a visitor's own): one hop to trust
+		want["RSC_SIGNING_SECRET"], want["RSC_TRUST_FORWARDED"] = true, true
 	}
 	if r.rscKitPair() {
 		want["RSC_HOST_CALL_SECRET"] = true // not alone: with no backend, rsc-kit would call its own APP_URL

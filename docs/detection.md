@@ -951,6 +951,9 @@ and `X-Forwarded-Proto` to `https` or `http`.
 - **SvelteKit (adapter-node, adapter-bun):** automatic. The bundle sets
   `ADDRESS_HEADER=x-real-ip`, so `getClientAddress()` is the visitor's
   address. Your own `ADDRESS_HEADER` wins.
+- **rsc-kit:** automatic. homeport sets `RSC_TRUST_FORWARDED=1` (one
+  proxy in front, homeport's), so `requestClientIp()` is the visitor's
+  address. Your own value wins.
 - **Next.js, Nuxt, Remix, React Router, Astro:** read the `x-real-ip`
   header (or `x-forwarded-for`, the same single address). For example
   `(await headers()).get('x-real-ip')` in Next.js,
