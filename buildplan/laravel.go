@@ -393,3 +393,26 @@ func reverbProcess(p *Plan) error {
 		func(a, b Process) int { return strings.Compare(a.Name, b.Name) })
 	return nil
 }
+
+// laravelBootstrap is where a Laravel app configures itself, its health
+// route among it.
+const laravelBootstrap = "bootstrap/app.php"
+
+// laravelHealthRe is withRouting's health: argument, a quoted path.
+var laravelHealthRe = regexp.MustCompile(`\bhealth\s*:\s*['"](/[^'"]*)['"]`)
+
+// laravelHealth is the path of the app's health route, as bootstrap/app.php
+// names it (/up in every new app): it answers once the app boots, without
+// what a page does (its database, its session). "" when it names none, or a
+// path homeport wouldn't check (CheckHealthPath).
+func (r reader) laravelHealth() string {
+	b, err := r.read(laravelBootstrap)
+	if err != nil {
+		return ""
+	}
+	m := laravelHealthRe.FindSubmatch(b)
+	if m == nil || CheckHealthPath(string(m[1])) != nil {
+		return ""
+	}
+	return string(m[1])
+}
