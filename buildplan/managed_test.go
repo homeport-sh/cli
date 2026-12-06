@@ -35,7 +35,7 @@ func TestTheVariablesAFrameworkNeedsHomeportToSet(t *testing.T) {
 		"Next.js": {js(next), buildplan.Settings{}, []string{"NEXT_DEPLOYMENT_ID", "NEXT_SERVER_ACTIONS_ENCRYPTION_KEY"}},
 		"rsc-kit, bun.lock": {js(`{"dependencies":{"@rsc-kit/core":"0.30.19"},"devDependencies":{"@vitejs/plugin-rsc":"0.5.38","vite":"8"}}`,
 			"bun.lock", `{"packages":{"@vitejs/plugin-rsc":["@vitejs/plugin-rsc@0.5.38"]}}`),
-			buildplan.Settings{}, []string{"RSC_ACTION_ENCRYPTION_KEY", "RSC_SIGNING_SECRET"}},
+			buildplan.Settings{}, []string{"RSC_ACTION_ENCRYPTION_KEY", "RSC_SIGNING_SECRET", "RSC_TRUST_FORWARDED"}},
 		"Waku, transitive, package-lock.json": {js(`{"dependencies":{"waku":"1.0.0-rc.3"}}`,
 			"package-lock.json", `{"packages":{"node_modules/waku":{},"node_modules/@vitejs/plugin-rsc":{"version":"0.5.38"}}}`),
 			buildplan.Settings{}, []string{"RSC_ACTION_ENCRYPTION_KEY"}},
@@ -61,7 +61,7 @@ func TestTheVariablesAFrameworkNeedsHomeportToSet(t *testing.T) {
 			"package-lock.json", `{"packages":{"node_modules/@vitejs/plugin-rsc-helper":{}}}`), buildplan.Settings{}, nil},
 		"a Go app": {map[string]string{"go.mod": "module x\n\ngo 1.27\n"}, buildplan.Settings{}, nil},
 		"rsc-kit beside Laravel": {laravel(nil, "package.json", `{"dependencies":{"@rsc-kit/core":"0.35.0"}}`, "bun.lock", "{}"),
-			buildplan.Settings{}, []string{"APP_URL", "LOG_CHANNEL", "RSC_HOST_CALL_SECRET", "RSC_SIGNING_SECRET"}},
+			buildplan.Settings{}, []string{"APP_URL", "LOG_CHANNEL", "RSC_HOST_CALL_SECRET", "RSC_SIGNING_SECRET", "RSC_TRUST_FORWARDED"}},
 		"Laravel":           {laravel(nil), buildplan.Settings{}, []string{"APP_URL", "LOG_CHANNEL"}},
 		"Laravel with Vite": {laravel(nil, "package.json", `{"devDependencies":{"vite":"7","laravel-vite-plugin":"2"}}`), buildplan.Settings{}, []string{"APP_URL", "LOG_CHANNEL"}},
 		"Laravel in a folder": {map[string]string{"api/composer.json": `{"require":{"laravel/framework":"^12.0"}}`, "api/composer.lock": "{}"},
@@ -70,14 +70,14 @@ func TestTheVariablesAFrameworkNeedsHomeportToSet(t *testing.T) {
 			buildplan.Settings{}, nil},
 		"plain PHP": {map[string]string{"index.php": "<?php echo 1;"}, buildplan.Settings{}, nil},
 		"rsc-kit beside Go": {map[string]string{"go.mod": "module x\n\ngo 1.27\n", "package.json": `{"dependencies":{"@rsc-kit/core":"0.35.0"}}`, "bun.lock": "{}"},
-			buildplan.Settings{}, []string{"RSC_HOST_CALL_SECRET", "RSC_SIGNING_SECRET"}},
+			buildplan.Settings{}, []string{"RSC_HOST_CALL_SECRET", "RSC_SIGNING_SECRET", "RSC_TRUST_FORWARDED"}},
 		"Next.js in a folder": {map[string]string{"apps/web/package.json": next, "apps/web/package-lock.json": npmLock},
 			buildplan.Settings{Root: "apps/web"}, []string{"NEXT_DEPLOYMENT_ID", "NEXT_SERVER_ACTIONS_ENCRYPTION_KEY"}},
 		"plugin-rsc in a workspace's lockfile": {map[string]string{
 			"package.json":          `{"workspaces":["apps/*"]}`,
 			"bun.lock":              `{"packages":{"@vitejs/plugin-rsc":["@vitejs/plugin-rsc@0.5.38"]}}`,
 			"apps/web/package.json": `{"name":"web","dependencies":{"@rsc-kit/core":"0.30.19"}}`,
-		}, buildplan.Settings{Root: "apps/web"}, []string{"RSC_ACTION_ENCRYPTION_KEY", "RSC_SIGNING_SECRET"}},
+		}, buildplan.Settings{Root: "apps/web"}, []string{"RSC_ACTION_ENCRYPTION_KEY", "RSC_SIGNING_SECRET", "RSC_TRUST_FORWARDED"}},
 	} {
 		got := managedNames(t, c.files, c.s)
 		if fmt.Sprint(got) != fmt.Sprint(c.want) {
@@ -111,6 +111,7 @@ func TestHowEachManagedVariableIsMade(t *testing.T) {
 		"RSC_SIGNING_SECRET":                 {buildplan.MakeKey, envfile.Runtime, false, "RSC_SIGNING_SECRET_PREVIOUS"},
 		"RSC_HOST_CALL_SECRET":               {buildplan.MakeKey, envfile.Runtime, false, "RSC_HOST_CALL_SECRET_PREVIOUS"},
 		"ASTRO_KEY":                          {buildplan.MakeKey, envfile.BuildOnly, false, ""},
+		"RSC_TRUST_FORWARDED":                {buildplan.MakeValue, envfile.Runtime, false, ""},
 	} {
 		m, ok := got[name]
 		if !ok {
@@ -121,6 +122,12 @@ func TestHowEachManagedVariableIsMade(t *testing.T) {
 			t.Errorf("%s: %+v, want %+v", name, m, want)
 		}
 	}
+	// homeport's proxy is the one in front of the app, and it writes the
+	// visitor's address as the whole X-Forwarded-For: rsc-kit's
+	// requestClientIp() is the visitor's when it trusts that one hop
+	if v := got["RSC_TRUST_FORWARDED"].Value; v != "1" {
+		t.Errorf("RSC_TRUST_FORWARDED = %q, want 1", v)
+	}
 	if !strings.Contains(got["RSC_ACTION_ENCRYPTION_KEY"].Why, `defineEncryptionKey: "process.env.RSC_ACTION_ENCRYPTION_KEY"`) {
 		t.Errorf("plugin-rsc's key doesn't say how to wire it: %q", got["RSC_ACTION_ENCRYPTION_KEY"].Why)
 	}
@@ -130,7 +137,7 @@ func TestHowEachManagedVariableIsMade(t *testing.T) {
 // homeport's from a person's: the two action keys' availability is fixed
 // whoever sets them.
 func TestAManagedNameIsKnownWithoutTheApp(t *testing.T) {
-	for _, n := range []string{"NEXT_SERVER_ACTIONS_ENCRYPTION_KEY", "NEXT_DEPLOYMENT_ID", "RSC_ACTION_ENCRYPTION_KEY", "RSC_SIGNING_SECRET", "RSC_HOST_CALL_SECRET", "ASTRO_KEY", "LOG_CHANNEL", "APP_URL"} {
+	for _, n := range []string{"NEXT_SERVER_ACTIONS_ENCRYPTION_KEY", "NEXT_DEPLOYMENT_ID", "RSC_ACTION_ENCRYPTION_KEY", "RSC_SIGNING_SECRET", "RSC_HOST_CALL_SECRET", "RSC_TRUST_FORWARDED", "ASTRO_KEY", "LOG_CHANNEL", "APP_URL"} {
 		if m, ok := buildplan.Managed(n); !ok || m.Name != n {
 			t.Errorf("Managed(%q) = %+v, %v", n, m, ok)
 		}
@@ -143,7 +150,7 @@ func TestAManagedNameIsKnownWithoutTheApp(t *testing.T) {
 		}
 	}
 	names := buildplan.ManagedNames()
-	if !slices.IsSorted(names) || len(names) != 9 {
+	if !slices.IsSorted(names) || len(names) != 10 {
 		t.Errorf("ManagedNames = %v", names)
 	}
 	// homeport's keys are build variables: a build may take every one
