@@ -9,6 +9,7 @@ import (
 	"math/rand/v2"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"testing/iotest"
@@ -391,5 +392,61 @@ func TestLockStaysInTheCheckout(t *testing.T) {
 	// and an app folder of .. reads nothing above it
 	if Lock(src, "../x", "img") != Lock(t.TempDir(), "", "img") {
 		t.Error("an app folder outside the checkout read")
+	}
+}
+
+// Unpack keeps the folder it last wrote in open; an archive that leaves a
+// folder and comes back to it, names a file twice, or puts a file where a
+// link was still unpacks as written, inside the cache.
+func TestUnpackAnyOrder(t *testing.T) {
+	dst := t.TempDir()
+	data := archive(t, true,
+		tar.Header{Name: "a/b/f", Typeflag: tar.TypeReg},
+		tar.Header{Name: "c/g", Typeflag: tar.TypeReg, Mode: 0o600},
+		tar.Header{Name: "a/b/h", Typeflag: tar.TypeReg, Mode: 0o755},
+		tar.Header{Name: "c/g", Typeflag: tar.TypeReg, Mode: 0o640},
+		tar.Header{Name: "a/l", Typeflag: tar.TypeSymlink, Linkname: "b/f"},
+		tar.Header{Name: "a/l", Typeflag: tar.TypeReg},
+		tar.Header{Name: "a/", Typeflag: tar.TypeDir, Mode: 0o750},
+		tar.Header{Name: "top", Typeflag: tar.TypeReg})
+	if _, err := Unpack(bytes.NewReader(data), dst, DefaultLimits); err != nil {
+		t.Fatal(err)
+	}
+	got := tree(t, dst)
+	want := map[string]string{
+		"a": "drwxr-x---", "a/b": "drwxr-xr-x", "c": "drwxr-xr-x",
+		"a/b/f": "-rw-r--r-- data\n", "a/b/h": "-rwxr-xr-x data\n", "c/g": "-rw-r----- data\n",
+		"a/l": "-rw-r--r-- data\n", "top": "-rw-r--r-- data\n",
+	}
+	for k, v := range want {
+		if got[k] != v {
+			t.Errorf("%s: got %q, want %q", k, got[k], v)
+		}
+	}
+	for k := range got {
+		if _, ok := want[k]; !ok {
+			t.Errorf("%s: unpacked, never in the archive", k)
+		}
+	}
+}
+
+// BenchmarkPackUnpack is a cache shaped like a package manager's: many
+// small files, a few folders deep.
+func BenchmarkPackUnpack(b *testing.B) {
+	src := b.TempDir()
+	for i := range 4000 {
+		p := filepath.Join(src, "bun", "pkg"+strconv.Itoa(i%400), "dist", "lib", "f"+strconv.Itoa(i)+".js")
+		os.MkdirAll(filepath.Dir(p), 0o755)
+		os.WriteFile(p, []byte(strings.Repeat("export const x = 1\n", 20)), 0o644)
+	}
+	for b.Loop() {
+		var buf bytes.Buffer
+		if _, err := Pack(&buf, src, lockA, 1<<30); err != nil {
+			b.Fatal(err)
+		}
+		dst := b.TempDir()
+		if _, err := Unpack(&buf, dst, DefaultLimits); err != nil {
+			b.Fatal(err)
+		}
 	}
 }
