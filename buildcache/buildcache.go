@@ -203,62 +203,7 @@ func Pack(w io.Writer, dir, lock string, max int64) (int64, error) {
 		return c.n, err
 	}
 	tw := tar.NewWriter(z)
-	fsys := root.FS()
-	walkErr := fs.WalkDir(fsys, ".", func(p string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if p == "." {
-			return nil
-		}
-		if secret(p, d.IsDir()) {
-			if d.IsDir() {
-				return fs.SkipDir
-			}
-			return nil
-		}
-		fi, err := d.Info()
-		if err != nil {
-			return err
-		}
-		link := ""
-		switch {
-		case fi.Mode()&fs.ModeSymlink != 0:
-			if link, err = fs.ReadLink(fsys, p); err != nil {
-				return err
-			}
-		case fi.IsDir(), fi.Mode().IsRegular():
-		default:
-			return nil // a socket, a device: nothing a cache needs
-		}
-		h, err := tar.FileInfoHeader(fi, link)
-		if err != nil {
-			return err
-		}
-		h.Name, h.Mode = p, int64(fi.Mode().Perm())
-		h.Uid, h.Gid, h.Uname, h.Gname = 0, 0, "", ""
-		h.Format = tar.FormatPAX
-		h.AccessTime, h.ChangeTime = h.ModTime, h.ModTime
-		h.PAXRecords = nil
-		if fi.IsDir() {
-			h.Name += "/"
-		}
-		if err := tw.WriteHeader(h); err != nil {
-			return err
-		}
-		if !fi.Mode().IsRegular() {
-			return nil
-		}
-		f, err := fsys.Open(p)
-		if err != nil {
-			return err
-		}
-		defer f.Close()
-		if _, err := io.CopyN(tw, f, h.Size); err != nil {
-			return fmt.Errorf("%s: %w", p, err)
-		}
-		return nil
-	})
+	walkErr := packDir(tw, root, "")
 	if walkErr != nil {
 		z.Close()
 		if errors.Is(walkErr, ErrTooLarge) {
@@ -277,6 +222,116 @@ func Pack(w io.Writer, dir, lock string, max int64) (int64, error) {
 		return c.n, err
 	}
 	return c.n, nil
+}
+
+// packDir writes the folder r, at rel in the cache ("" its top), into tw,
+// its entries in lexical order. Each folder is opened once and everything
+// in it named by its last part alone: resolving a whole path again for
+// each file was most of what packing a cache of tens of thousands of files
+// cost.
+func packDir(tw *tar.Writer, r *os.Root, rel string) error {
+	d, err := r.Open(".")
+	if err != nil {
+		return err
+	}
+	ents, err := d.ReadDir(-1)
+	d.Close()
+	if err != nil {
+		return err
+	}
+	slices.SortFunc(ents, func(a, b fs.DirEntry) int { return strings.Compare(a.Name(), b.Name()) })
+	for _, e := range ents {
+		name := e.Name()
+		p := name
+		if rel != "" {
+			p = rel + "/" + name
+		}
+		if secret(p, e.IsDir()) {
+			continue
+		}
+		fi, err := r.Lstat(name)
+		if err != nil {
+			return err
+		}
+		link := ""
+		switch {
+		case fi.Mode()&fs.ModeSymlink != 0:
+			if link, err = r.Readlink(name); err != nil {
+				return err
+			}
+		case fi.IsDir(), fi.Mode().IsRegular():
+		default:
+			continue // a socket, a device: nothing a cache needs
+		}
+		h, err := tar.FileInfoHeader(fi, link)
+		if err != nil {
+			return err
+		}
+		h.Name, h.Mode = p, int64(fi.Mode().Perm())
+		h.Uid, h.Gid, h.Uname, h.Gname = 0, 0, "", ""
+		h.Format = tar.FormatPAX
+		h.AccessTime, h.ChangeTime = h.ModTime, h.ModTime
+		h.PAXRecords = nil
+		if fi.IsDir() {
+			h.Name += "/"
+		}
+		if err := tw.WriteHeader(h); err != nil {
+			return err
+		}
+		switch {
+		case fi.IsDir():
+			sub, err := r.OpenRoot(name)
+			if err != nil {
+				return err
+			}
+			err = packDir(tw, sub, p)
+			sub.Close()
+			if err != nil {
+				return err
+			}
+		case fi.Mode().IsRegular():
+			if err := packFile(tw, r, name, p, h.Size); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func packFile(tw *tar.Writer, r *os.Root, name, p string, size int64) error {
+	f, err := r.Open(name)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	if _, err := io.CopyN(tw, f, size); err != nil {
+		return fmt.Errorf("%s: %w", p, err)
+	}
+	return nil
+}
+
+// unpackFile makes the file name in r from the next size bytes of from,
+// with perm: made new (a link or file of that name is replaced, never
+// written through).
+func unpackFile(r *os.Root, name string, from io.Reader, size int64, perm fs.FileMode) error {
+	f, err := r.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if errors.Is(err, fs.ErrExist) {
+		if err := r.Remove(name); err != nil {
+			return err
+		}
+		f, err = r.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	}
+	if err != nil {
+		return err
+	}
+	_, err = io.CopyN(f, from, size)
+	if err == nil {
+		err = f.Chmod(perm)
+	}
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	return err
 }
 
 // Limits are the most Unpack takes: bytes of files, and entries.
@@ -321,6 +376,39 @@ func Unpack(r io.Reader, dir string, lim Limits) (string, error) {
 		mode fs.FileMode
 	}
 	var dirs []dirMode
+	// the folder the last entry was in, open: an entry is made by its last
+	// part alone, not by resolving its whole path again (most of what
+	// unpacking tens of thousands of files cost). Entries come folder by
+	// folder, as Pack walks.
+	var cur *os.Root
+	curName := ""
+	defer func() {
+		if cur != nil && cur != root {
+			cur.Close()
+		}
+	}()
+	in := func(parent string) (*os.Root, error) {
+		if cur != nil && parent == curName {
+			return cur, nil
+		}
+		if cur != nil && cur != root {
+			cur.Close()
+		}
+		cur = nil
+		if parent == "." {
+			cur, curName = root, parent
+			return cur, nil
+		}
+		if err := root.MkdirAll(parent, 0o755); err != nil {
+			return nil, err
+		}
+		r, err := root.OpenRoot(parent)
+		if err != nil {
+			return nil, err
+		}
+		cur, curName = r, parent
+		return cur, nil
+	}
 	for {
 		h, err := tr.Next()
 		if err == io.EOF {
@@ -339,15 +427,24 @@ func Unpack(r io.Reader, dir string, lim Limits) (string, error) {
 		}
 		name = path.Clean(name)
 		perm := fs.FileMode(h.Mode).Perm()
-		if parent := path.Dir(name); parent != "." {
-			if err := root.MkdirAll(parent, 0o755); err != nil {
-				return "", fmt.Errorf("buildcache: %w", err)
-			}
+		switch h.Typeflag {
+		case tar.TypeDir, tar.TypeReg, tar.TypeSymlink:
+		default:
+			// hard links, devices, fifos: Pack makes none, and a cache
+			// needs none
+			continue
 		}
+		r, err := in(path.Dir(name))
+		if err != nil {
+			return "", fmt.Errorf("buildcache: %w", err)
+		}
+		base := path.Base(name)
 		switch h.Typeflag {
 		case tar.TypeDir:
-			if err := root.MkdirAll(name, 0o755); err != nil {
-				return "", fmt.Errorf("buildcache: %w", err)
+			if err := r.Mkdir(base, 0o755); err != nil {
+				if fi, serr := r.Lstat(base); !errors.Is(err, fs.ErrExist) || serr != nil || !fi.IsDir() {
+					return "", fmt.Errorf("buildcache: %w", err)
+				}
 			}
 			dirs = append(dirs, dirMode{name, perm})
 		case tar.TypeReg:
@@ -355,34 +452,17 @@ func Unpack(r io.Reader, dir string, lim Limits) (string, error) {
 				return "", ErrTooLarge
 			}
 			left -= h.Size
-			if err := root.Remove(name); err != nil && !errors.Is(err, fs.ErrNotExist) {
-				return "", fmt.Errorf("buildcache: %w", err)
-			}
-			f, err := root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-			if err != nil {
-				return "", fmt.Errorf("buildcache: %w", err)
-			}
-			_, err = io.CopyN(f, tr, h.Size)
-			if cerr := f.Close(); err == nil {
-				err = cerr
-			}
-			if err != nil {
+			if err := unpackFile(r, base, tr, h.Size, perm); err != nil {
 				return "", fmt.Errorf("buildcache: %s: %w", name, err)
 			}
-			if err := root.Chmod(name, perm); err != nil {
-				return "", fmt.Errorf("buildcache: %w", err)
-			}
-			root.Chtimes(name, h.ModTime, h.ModTime)
+			r.Chtimes(base, h.ModTime, h.ModTime)
 		case tar.TypeSymlink:
-			if err := root.Remove(name); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			if err := r.Remove(base); err != nil && !errors.Is(err, fs.ErrNotExist) {
 				return "", fmt.Errorf("buildcache: %w", err)
 			}
-			if err := root.Symlink(h.Linkname, name); err != nil {
+			if err := r.Symlink(h.Linkname, base); err != nil {
 				return "", fmt.Errorf("buildcache: %w", err)
 			}
-		default:
-			// hard links, devices, fifos: Pack makes none, and a cache
-			// needs none
 		}
 	}
 	// the whole frame, its checksum too: a cache cut short is no cache
