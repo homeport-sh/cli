@@ -131,7 +131,7 @@ func TestTheSSRRuntimeIsChosenByTheProjectsSignals(t *testing.T) {
 		}
 	}
 	// Node's version is the project's, from its pinned releases
-	if p := detect(t, laravel([]string{inertia}, "package.json", pkg("}"), "package-lock.json", "{}", ".nvmrc", "22"), buildplan.Settings{}); p.RuntimeVersion != "22.23.3" {
+	if p := detect(t, laravel([]string{inertia}, "package.json", pkg("}"), "package-lock.json", "{}", ".nvmrc", "22"), buildplan.Settings{}); p.RuntimeVersion != "22.24.0" {
 		t.Errorf(".nvmrc 22: %s", p.RuntimeVersion)
 	}
 	if p := detect(t, laravel([]string{inertia}, "package.json", pkg("}"), "package-lock.json", "{}"), buildplan.Settings{}); p.RuntimeVersion != buildplan.DefaultNode {

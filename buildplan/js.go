@@ -33,19 +33,19 @@ type nodeRelease struct {
 }
 
 var nodeReleases = []nodeRelease{
-	{"22.23.3", "sha256:0e5f906573693feaa1e21057ebdcfdb5bd5021f050b2dc7c9deceb629c7da2a8", map[string]string{
-		"x86_64":  "fde6a4bf8d0562f7751d1a2d6cb9b417c4cfe107bbcb0aa3e9a24e125e348f48",
-		"aarch64": "d09e299258c24f7cdf6f5d5ec185e3a56512b27a697113735dac909f1cac7b8d"}},
-	{"24.21.0", "sha256:3d27e5c11e5786e309ec3e03f93ae536eb36e6e5eb3714d5eb3300a36157add0", map[string]string{
-		"x86_64":  "7fde7b8afa198da66257f42ee2001d874c7355631e6d1579a5fb5ef1f246df4c",
-		"aarch64": "0f8949d1028f6d61506b2d5bc57e7e6fe893d7b1997509b7847294fc9c616584"}},
-	{"26.10.0", "sha256:e6cfc3514df35d1cb534e83f9279a242ad6e578692ab7b56d73dadcc7c4354a0", map[string]string{
-		"x86_64":  "ab9c8eecf9f82d6693cdc3accced17034065c8d96213b0aa76a7e803d20ae1da",
-		"aarch64": "71b004f18a82f3ea8f26109798564a12e5e4c7989a4c35b93851830b5815dd03"}},
+	{"22.24.0", "sha256:a9d1a8d55c021ed343f07bf360b214da01a663c00e1ea1ab925e64b296611a31", map[string]string{
+		"x86_64":  "72e21d4997cdf1d1b4046a02d2d8556a5efae6d1d734d077674bc6b1e83a117e",
+		"aarch64": "1c6d564647e74cc38562d7d7b163a7bd81261a67a2adbe2b535129f0b560a7a4"}},
+	{"24.24.0", "sha256:2eff7bfe375e165896a9398f15ec98647a1882909c9fb31fca16dd3e1dfe3624", map[string]string{
+		"x86_64":  "33a44002e9325102d5c6b62ded489d780fa5de598991538bc3c83187718ce48f",
+		"aarch64": "b8f5804352b9aa4f85b08680b5f0f9d98b3fa1f8962ba6666b81bc9d4e1bc04d"}},
+	{"26.15.0", "sha256:b355f0cc26c413eda7a4e04be3d14a992b5aa37ee2a5d772f626f01f77c47255", map[string]string{
+		"x86_64":  "8d6c23efd53826dd23137d83c44b504c0909357067947bfc3245513ad42027c6",
+		"aarch64": "0a641ff36b2298049753e28ff4b53a89d94d2047eff914307920861278f21ce3"}},
 }
 
 // DefaultNode is the Node a project that says none runs: the current LTS.
-const DefaultNode = "24.21.0"
+const DefaultNode = "24.24.0"
 
 // nodeLTS are the LTS lines by codename (.nvmrc's lts/<name>).
 var nodeLTS = map[string]string{"jod": "22", "krypton": "24"}
