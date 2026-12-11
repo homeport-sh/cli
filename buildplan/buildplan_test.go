@@ -238,7 +238,7 @@ func TestAPHPAppShipsAsABundle(t *testing.T) {
 	// on the newest PHP line's base with the static FrankenPHP and Bun 1.4.5, pinned by
 	// digest, whose bundles' opcache skips timestamp checks and keeps its
 	// compiled scripts across wakes; homeport's php.ini survives an app's own
-	if p.Image != "ghcr.io/homeport-sh/frankenphp:8.5-1.14.1-bun1.4.5@sha256:TODO85" {
+	if p.Image != "ghcr.io/homeport-sh/frankenphp:8.5-1.14.1-bun1.4.5@sha256:ade2170d232fa195f2160cdc7dbdc0edd5dfaf91b144dfe5302eb15b20417acc" {
 		t.Fatalf("image: %s", p.Image)
 	}
 	if b, _ := json.Marshal(p); !strings.Contains(string(b), `"kind":"bundle"`) {

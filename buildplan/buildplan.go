@@ -300,9 +300,9 @@ type Process struct {
 // wakes. An app runs on the newest line its composer.json and composer.lock
 // allow (php.go). Pinned by digest: a tag can be pushed again.
 var phpReleases = []phpRelease{
-	{"8.3.37", "sha256:TODO83"},
-	{"8.4.28", "sha256:TODO84"},
-	{"8.5.13", "sha256:TODO85"},
+	{"8.3.37", "sha256:574dae90ea0a7d5ed5f0aa393746003ae965320ba040e2e91ee74f82777bfacf"},
+	{"8.4.28", "sha256:954c3b5dea2ed0efebbf1ae082feb454f0c92ae2d1a2303da14e3b2329b7bfb4"},
+	{"8.5.13", "sha256:ade2170d232fa195f2160cdc7dbdc0edd5dfaf91b144dfe5302eb15b20417acc"},
 }
 
 type phpRelease struct{ Version, Digest string }
