@@ -66,7 +66,7 @@ func TestABunRepoInstallsThenBuilds(t *testing.T) {
 
 func TestANodeRepoUsesItsLockfileAndNodeVersion(t *testing.T) {
 	p := plan(t, map[string]string{"package.json": `{"engines":{"node":">=22"}}`, "package-lock.json": "{}", ".nvmrc": "v22.11.0\n"})
-	if p.Toolchain != "node" || !strings.HasPrefix(p.Image, "node:22.23.3-bookworm@sha256:") || p.Install != "npm ci" || p.Command != "npm run build" {
+	if p.Toolchain != "node" || !strings.HasPrefix(p.Image, "node:22.24.0-bookworm@sha256:") || p.Install != "npm ci" || p.Command != "npm run build" {
 		t.Fatalf("%+v", p)
 	}
 }

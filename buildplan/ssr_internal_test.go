@@ -15,7 +15,7 @@ import (
 // beside the web - saying so, instead of failing (eats, 2026-11-29).
 func TestNoSSRBundleBuildsWithoutSSR(t *testing.T) {
 	dir := t.TempDir()
-	cmd := exec.Command("sh", "-c", "set -e; "+ssrAssemble(".homeport-bundle", ssr{rt: "node", version: "24.21.0"}))
+	cmd := exec.Command("sh", "-c", "set -e; "+ssrAssemble(".homeport-bundle", ssr{rt: "node", version: "24.24.0"}))
 	cmd.Dir = dir
 	out, err := cmd.CombinedOutput()
 	if err != nil {

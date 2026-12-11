@@ -8,8 +8,8 @@ func TestCurrentImageKeepsARuntimeLinePatched(t *testing.T) {
 		name, built, want, line string
 		ok                      bool
 	}{
-		{"an older Node 24 gets today's 24", old24, nodeImage("24.21.0"), "node 24", true},
-		{"today's Node 22 is current", nodeImage("22.23.3"), nodeImage("22.23.3"), "node 22", true},
+		{"an older Node 24 gets today's 24", old24, nodeImage("24.24.0"), "node 24", true},
+		{"today's Node 22 is current", nodeImage("22.24.0"), nodeImage("22.24.0"), "node 22", true},
 		{"a Node major homeport stopped pinning isn't kept", "node:20.19.0-bookworm@sha256:bbbb", "", "", false},
 		{"an older Bun gets today's", "oven/bun:1.4.3@sha256:cccc", BunImage, "bun", true},
 		{"an older FrankenPHP gets today's PHP", "ghcr.io/homeport-sh/frankenphp:8.5-1.13.5-bun1.4.4@sha256:dddd", FrankenPHPImage, "php", true},

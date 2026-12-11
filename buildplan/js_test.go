@@ -109,7 +109,7 @@ func TestEachFrameworkIsAPreset(t *testing.T) {
 func TestThePlanSaysTheRuntimeAndWhy(t *testing.T) {
 	p := detect(t, js(`{"scripts":{"build":"next build","start":"next start"},"dependencies":{"next":"16"}}`), buildplan.Settings{})
 	b, _ := json.Marshal(p)
-	for _, want := range []string{`"runtime":"node"`, `"runtime_version":"24.21.0"`, `"runtime_reason":`, `"package_manager":"npm"`, `"health":"/"`} {
+	for _, want := range []string{`"runtime":"node"`, `"runtime_version":"24.24.0"`, `"runtime_reason":`, `"package_manager":"npm"`, `"health":"/"`} {
 		if !strings.Contains(string(b), want) {
 			t.Errorf("json has no %s: %s", want, b)
 		}
@@ -142,7 +142,7 @@ func TestTheRuntimeIsWhatTheProjectRuns(t *testing.T) {
 		"engines names node":                      {js(`{"engines":{"node":">=22"},"scripts":{"start":"bun server.ts"},"dependencies":{"express":"^5"}}`, "bun.lock", "{}"), buildplan.Settings{}, "node", "engines"},
 		".bun-version":                            {js(sprintf(hono, "node dist/index.js"), ".bun-version", "1.4.4\n"), buildplan.Settings{}, "bun", ".bun-version"},
 		".nvmrc":                                  {js(sprintf(hono, "bun src/index.ts"), "bun.lock", "{}", ".nvmrc", "v24\n"), buildplan.Settings{}, "node", ".nvmrc"},
-		".node-version":                           {js(sprintf(hono, "bun src/index.ts"), "bun.lock", "{}", ".node-version", "24.21.0\n"), buildplan.Settings{}, "node", ".node-version"},
+		".node-version":                           {js(sprintf(hono, "bun src/index.ts"), "bun.lock", "{}", ".node-version", "24.24.0\n"), buildplan.Settings{}, "node", ".node-version"},
 		"a package's command runs on Node":        {js(`{"scripts":{"start":"fastify start -l info app.js"},"dependencies":{"fastify":"^5","fastify-cli":"^7"}}`, "bun.lock", "{}"), buildplan.Settings{}, "node", "fastify"},
 		"nothing says: Node":                      {js(`{"main":"index.js","dependencies":{"express":"^5"}}`, "bun.lock", "{}"), buildplan.Settings{}, "node", "default"},
 		"settings beat everything":                {js(`{"engines":{"node":"24"},"scripts":{"start":"node server.js"},"dependencies":{"express":"^5"}}`, ".nvmrc", "24\n"), buildplan.Settings{Runtime: "bun"}, "bun", "build settings"},
@@ -249,20 +249,20 @@ func TestNodeIsAPinnedOfficialRelease(t *testing.T) {
 		files map[string]string
 		want  string
 	}{
-		"default":             {js(strings.Replace(express, "%s", "", 1)), "24.21.0"},
-		".nvmrc major":        {js(strings.Replace(express, "%s", "", 1), ".nvmrc", "22\n"), "22.23.3"},
-		".nvmrc exact":        {js(strings.Replace(express, "%s", "", 1), ".nvmrc", "v22.11.0\n"), "22.23.3"},
-		".nvmrc lts/*":        {js(strings.Replace(express, "%s", "", 1), ".nvmrc", "lts/*\n"), "24.21.0"},
-		".nvmrc lts/jod":      {js(strings.Replace(express, "%s", "", 1), ".nvmrc", "lts/jod\n"), "22.23.3"},
-		".nvmrc node":         {js(strings.Replace(express, "%s", "", 1), ".nvmrc", "node\n"), "26.10.0"},
-		".node-version":       {js(strings.Replace(express, "%s", "", 1), ".node-version", "26.1.0\n"), "26.10.0"},
-		"engines range":       {js(strings.Replace(express, "%s", `,"engines":{"node":">=18"}`, 1)), "24.21.0"},
-		"engines caret":       {js(strings.Replace(express, "%s", `,"engines":{"node":"^22.12.0"}`, 1)), "22.23.3"},
-		"engines x-range":     {js(strings.Replace(express, "%s", `,"engines":{"node":"26.x"}`, 1)), "26.10.0"},
-		"engines or":          {js(strings.Replace(express, "%s", `,"engines":{"node":"^20 || ^22"}`, 1)), "22.23.3"},
-		"engines and":         {js(strings.Replace(express, "%s", `,"engines":{"node":">=20 <25"}`, 1)), "24.21.0"},
-		"engines hyphen":      {js(strings.Replace(express, "%s", `,"engines":{"node":"22 - 24"}`, 1)), "24.21.0"},
-		".nvmrc over engines": {js(strings.Replace(express, "%s", `,"engines":{"node":">=24"}`, 1), ".nvmrc", "22\n"), "22.23.3"},
+		"default":             {js(strings.Replace(express, "%s", "", 1)), "24.24.0"},
+		".nvmrc major":        {js(strings.Replace(express, "%s", "", 1), ".nvmrc", "22\n"), "22.24.0"},
+		".nvmrc exact":        {js(strings.Replace(express, "%s", "", 1), ".nvmrc", "v22.11.0\n"), "22.24.0"},
+		".nvmrc lts/*":        {js(strings.Replace(express, "%s", "", 1), ".nvmrc", "lts/*\n"), "24.24.0"},
+		".nvmrc lts/jod":      {js(strings.Replace(express, "%s", "", 1), ".nvmrc", "lts/jod\n"), "22.24.0"},
+		".nvmrc node":         {js(strings.Replace(express, "%s", "", 1), ".nvmrc", "node\n"), "26.15.0"},
+		".node-version":       {js(strings.Replace(express, "%s", "", 1), ".node-version", "26.1.0\n"), "26.15.0"},
+		"engines range":       {js(strings.Replace(express, "%s", `,"engines":{"node":">=18"}`, 1)), "24.24.0"},
+		"engines caret":       {js(strings.Replace(express, "%s", `,"engines":{"node":"^22.12.0"}`, 1)), "22.24.0"},
+		"engines x-range":     {js(strings.Replace(express, "%s", `,"engines":{"node":"26.x"}`, 1)), "26.15.0"},
+		"engines or":          {js(strings.Replace(express, "%s", `,"engines":{"node":"^20 || ^22"}`, 1)), "22.24.0"},
+		"engines and":         {js(strings.Replace(express, "%s", `,"engines":{"node":">=20 <25"}`, 1)), "24.24.0"},
+		"engines hyphen":      {js(strings.Replace(express, "%s", `,"engines":{"node":"22 - 24"}`, 1)), "24.24.0"},
+		".nvmrc over engines": {js(strings.Replace(express, "%s", `,"engines":{"node":">=24"}`, 1), ".nvmrc", "22\n"), "22.24.0"},
 	} {
 		p := detect(t, c.files, buildplan.Settings{})
 		if p.RuntimeVersion != c.want || !strings.HasPrefix(p.Image, "node:"+c.want+"-bookworm@sha256:") {
@@ -271,7 +271,7 @@ func TestNodeIsAPinnedOfficialRelease(t *testing.T) {
 	}
 	p := detect(t, js(strings.Replace(express, "%s", "", 1)), buildplan.Settings{})
 	// both architectures' binaries, by the official tarballs' checksums
-	for _, sum := range []string{"7fde7b8afa198da66257f42ee2001d874c7355631e6d1579a5fb5ef1f246df4c", "0f8949d1028f6d61506b2d5bc57e7e6fe893d7b1997509b7847294fc9c616584"} {
+	for _, sum := range []string{"33a44002e9325102d5c6b62ded489d780fa5de598991538bc3c83187718ce48f", "b8f5804352b9aa4f85b08680b5f0f9d98b3fa1f8962ba6666b81bc9d4e1bc04d"} {
 		if !strings.Contains(p.Command, sum) {
 			t.Errorf("no checksum %s: %s", sum, p.Command)
 		}
