@@ -290,7 +290,7 @@ func TestNodeIsAPinnedOfficialRelease(t *testing.T) {
 func TestBunIsPinnedUnlessTheProjectSaysOtherwise(t *testing.T) {
 	elysia := `{"scripts":{"start":"bun src/index.ts"},"dependencies":{"elysia":"^1"}%s}`
 	p := detect(t, js(strings.Replace(elysia, "%s", "", 1), "bun.lock", "{}"), buildplan.Settings{})
-	if p.Image != buildplan.BunImage || p.RuntimeVersion != buildplan.BunVersion || !strings.Contains(p.Command, "10702245766b225e70bbf6235fd6b47214fd94b4760d00ffaed8ab0df57ac235") {
+	if p.Image != buildplan.BunImage || p.RuntimeVersion != buildplan.BunVersion || !strings.Contains(p.Command, "f05d28a3862f4b84395c7fa32480b835dd47482e80b7e7a49a115227f0c06083") {
 		t.Fatalf("pinned: %+v", p)
 	}
 	for _, ok := range []string{`,"engines":{"bun":">=1.1"}`, `,"packageManager":"bun@1.4.0"`, `,"engines":{"bun":"1"}`} {
