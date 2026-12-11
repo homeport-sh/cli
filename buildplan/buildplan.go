@@ -290,17 +290,54 @@ type Process struct {
 	StopGrace string `json:"stop_grace,omitempty"`
 }
 
-// PHPVersion is the PHP homeport runs: its FrankenPHP base's. composer.json's
-// require.php must allow it (php.go).
-const PHPVersion = "8.5"
-
-// FrankenPHPImage is homeport's FrankenPHP base (images/frankenphp): a
-// static FrankenPHP 1.14.1 with PHP 8.5.13 (PHPVersion) and the standard extensions, built
-// once, that bundles ship (frankenphp-bundle); composer, and Bun 1.4.4 for
+// phpReleases are the PHP lines homeport runs, oldest first: each one in
+// security support (php.net/supported-versions), at its latest release, on
+// its own FrankenPHP base (images/frankenphp in homeport's repository): a
+// static FrankenPHP 1.14.1 with that PHP and the standard extensions, built
+// once, that bundles ship (frankenphp-bundle); composer, and Bun 1.4.5 for
 // front-end assets. A Laravel bundle's php.ini has opcache skip timestamp
 // checks and keep what it compiles, in the release's storage/, across
-// wakes. Pinned by digest: a tag can be pushed again.
-const FrankenPHPImage = "ghcr.io/homeport-sh/frankenphp:" + PHPVersion + "-1.14.1-bun1.4.4@sha256:7a88774192f1ee66814cd40af29254c7b700be20a46b1e00e587cd8e800ebd01"
+// wakes. An app runs on the newest line its composer.json and composer.lock
+// allow (php.go). Pinned by digest: a tag can be pushed again.
+var phpReleases = []phpRelease{
+	{"8.3.37", "sha256:574dae90ea0a7d5ed5f0aa393746003ae965320ba040e2e91ee74f82777bfacf"},
+	{"8.4.28", "sha256:954c3b5dea2ed0efebbf1ae082feb454f0c92ae2d1a2303da14e3b2329b7bfb4"},
+	{"8.5.13", "sha256:ade2170d232fa195f2160cdc7dbdc0edd5dfaf91b144dfe5302eb15b20417acc"},
+}
+
+type phpRelease struct{ Version, Digest string }
+
+// frankenPHPTag is the rest of a FrankenPHP base's tag, after its PHP line:
+// FrankenPHP's version and Bun's
+const frankenPHPTag = "1.14.1-bun1.4.5"
+
+// PHPVersions are the PHP lines homeport runs (8.5), oldest first.
+var PHPVersions = func() (v []string) {
+	for _, r := range phpReleases {
+		v = append(v, phpLine(r.Version))
+	}
+	return v
+}()
+
+// FrankenPHPImage is the newest PHP line's FrankenPHP base: a PHP app's
+// unless what it requires rules that line out.
+var FrankenPHPImage = phpImage(PHPVersions[len(PHPVersions)-1])
+
+func phpLine(v string) string {
+	major, rest, _ := strings.Cut(v, ".")
+	minor, _, _ := strings.Cut(rest, ".")
+	return major + "." + minor
+}
+
+// phpImage is a PHP line's FrankenPHP base; "" for a line homeport doesn't run.
+func phpImage(line string) string {
+	for _, r := range phpReleases {
+		if phpLine(r.Version) == line {
+			return "ghcr.io/homeport-sh/frankenphp:" + line + "-" + frankenPHPTag + "@" + r.Digest
+		}
+	}
+	return ""
+}
 
 // BundleDir is where a PHP app's build puts its bundle, in the app's folder.
 const BundleDir = ".homeport-bundle"

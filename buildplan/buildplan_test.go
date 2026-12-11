@@ -235,10 +235,10 @@ func TestAPHPAppShipsAsABundle(t *testing.T) {
 		!strings.Contains(p.Command, " && frankenphp-bundle . .homeport-bundle && mv -T .homeport-bundle/frankenphp .homeport-bundle/bin") || p.Run != "run --config .homeport/web.caddyfile --adapter caddyfile" {
 		t.Fatalf("default: %+v", p)
 	}
-	// on the base with the static FrankenPHP and Bun 1.4.4, pinned by
+	// on the newest PHP line's base with the static FrankenPHP and Bun 1.4.5, pinned by
 	// digest, whose bundles' opcache skips timestamp checks and keeps its
 	// compiled scripts across wakes; homeport's php.ini survives an app's own
-	if p.Image != "ghcr.io/homeport-sh/frankenphp:8.5-1.14.1-bun1.4.4@sha256:7a88774192f1ee66814cd40af29254c7b700be20a46b1e00e587cd8e800ebd01" {
+	if p.Image != "ghcr.io/homeport-sh/frankenphp:8.5-1.14.1-bun1.4.5@sha256:ade2170d232fa195f2160cdc7dbdc0edd5dfaf91b144dfe5302eb15b20417acc" {
 		t.Fatalf("image: %s", p.Image)
 	}
 	if b, _ := json.Marshal(p); !strings.Contains(string(b), `"kind":"bundle"`) {
@@ -521,28 +521,68 @@ func TestSettingsHoldNoControlCharacters(t *testing.T) {
 	}
 }
 
-// PHP is the one homeport's FrankenPHP base runs, PHPVersion (the image's
-// tag says so too). composer.json's require.php must allow it - read as
-// Composer reads it: ^ ~ * ranges, || or |, and , or a space between - or
-// the app is refused at detection, before any build, saying which PHP runs.
-// A constraint this can't read is left to the build's composer
-// check-platform-reqs.
-func TestPHPIsTheVersionHomeportRuns(t *testing.T) {
-	if !strings.HasPrefix(buildplan.FrankenPHPImage, "ghcr.io/homeport-sh/frankenphp:"+buildplan.PHPVersion+"-") {
-		t.Fatalf("the image isn't PHP %s's: %s", buildplan.PHPVersion, buildplan.FrankenPHPImage)
+// PHP runs on the newest line homeport runs (each in security support, on
+// its own FrankenPHP base) that composer.json's require.php and every
+// package composer.lock installs (not its dev ones: the build installs
+// --no-dev) allow - read as Composer reads a constraint: ^ ~ * ranges, ||
+// or |, and , or a space between. Nothing allows one: refused at detection,
+// before any build, naming what asked and which PHP runs. A constraint this
+// can't read is left to the build's composer check-platform-reqs.
+func TestPHPRunsTheNewestLineTheAppAllows(t *testing.T) {
+	newest, lines := buildplan.PHPVersions[len(buildplan.PHPVersions)-1], buildplan.PHPVersions
+	if len(lines) < 2 {
+		t.Fatalf("PHP lines: %v", lines)
 	}
-	app := func(php string) map[string]string {
-		return map[string]string{"composer.json": `{"require":{"php":"` + php + `","laravel/framework":"^13.0"}}`, "composer.lock": "{}"}
+	lineOf := func(p buildplan.Plan) string {
+		tag, _, _ := strings.Cut(strings.TrimPrefix(p.Image, "ghcr.io/homeport-sh/frankenphp:"), "-")
+		return tag
 	}
-	for _, ok := range []string{"^8.2", ">=8.1", "~8.4", "8.5.*", "^8.3 || ^9.0", "^8.2|^8.3", ">=8.2,<9", ">=8.2 <9", "*", ">=8.5.3", "8.4 - 8.5", "banana"} {
-		if p, err := buildplan.Detect(repo(app(ok)), buildplan.Settings{}); err != nil || p.Toolchain != "php" {
-			t.Errorf("%s: %v", ok, err)
+	lock := func(pkgs ...string) string {
+		return `{"packages":[` + strings.Join(pkgs, ",") + `],"packages-dev":[{"name":"dev/tool","require":{"php":"~8.3.0"}}]}`
+	}
+	pkg := func(name, php string) string { return `{"name":"` + name + `","require":{"php":"` + php + `"}}` }
+	app := func(php, lk string) map[string]string {
+		req := `"laravel/framework":"^13.0"`
+		if php != "" {
+			req = `"php":"` + php + `",` + req
+		}
+		return map[string]string{"composer.json": `{"require":{` + req + `}}`, "composer.lock": lk}
+	}
+	for _, c := range []struct{ php, lock, want string }{
+		{"", "{}", newest},
+		{"^8.2", "{}", newest},
+		{">=8.1", lock(pkg("brick/math", "^8.2")), newest},
+		{"*", "{}", newest},
+		{"banana", "{}", newest},
+		{"^8.2", lock(pkg("moneyphp/money", "~8.1.0 || ~8.2.0 || ~8.3.0 || ~8.4.0")), "8.4"},
+		{"~8.4.0", "{}", "8.4"},
+		{"8.4.*", "{}", "8.4"},
+		{">=8.2 <8.5", "{}", "8.4"},
+		{"^8.2,<8.5", "{}", "8.4"},
+		{"8.3.*", "{}", "8.3"},
+		{"^8.2", lock(pkg("a/b", "<8.5"), pkg("c/d", ">=8.3 <8.4")), "8.3"},
+	} {
+		p, err := buildplan.Detect(repo(app(c.php, c.lock)), buildplan.Settings{})
+		if err != nil || p.Toolchain != "php" || lineOf(p) != c.want {
+			t.Errorf("%q, lock %s: image %s, %v; want PHP %s", c.php, c.lock, p.Image, err, c.want)
+		}
+		if c.want != newest && !strings.Contains(p.RuntimeReason, "PHP "+c.want) {
+			t.Errorf("%q: why %q", c.php, p.RuntimeReason)
 		}
 	}
-	for _, no := range []string{"~8.4.0", "8.4.*", ">=8.2 <8.5", "^8.2,<8.5", "^7.4", "~7.4", "^9.0", "8.4.12"} {
-		_, err := buildplan.Detect(repo(app(no)), buildplan.Settings{})
-		if err == nil || !strings.Contains(err.Error(), "homeport runs PHP "+buildplan.PHPVersion) || !strings.Contains(err.Error(), no) {
-			t.Errorf("%s: %v", no, err)
+	runs := "homeport runs PHP " + strings.Join(lines[:len(lines)-1], ", ") + " or " + newest
+	for _, c := range []struct{ php, lock, what string }{
+		{"^7.4", "{}", `composer.json requires PHP "^7.4"`},
+		{"~7.4", "{}", `composer.json requires PHP "~7.4"`},
+		{"^9.0", "{}", `composer.json requires PHP "^9.0"`},
+		{"8.2.*", "{}", `composer.json requires PHP "8.2.*"`},
+		{"8.4.12", "{}", `composer.json requires PHP "8.4.12"`},
+		{"^8.2", lock(pkg("old/lib", "~8.1.0 || ~8.2.0")), `composer.lock's old/lib requires PHP "~8.1.0 || ~8.2.0"`},
+		{"~8.4.0", lock(pkg("a/b", ">=8.5")), "composer.json and composer.lock allow no one PHP"},
+	} {
+		_, err := buildplan.Detect(repo(app(c.php, c.lock)), buildplan.Settings{})
+		if err == nil || !strings.Contains(err.Error(), c.what) || !strings.Contains(err.Error(), runs) {
+			t.Errorf("%q, lock %s: %v; want %q and %q", c.php, c.lock, err, c.what, runs)
 		}
 	}
 }
