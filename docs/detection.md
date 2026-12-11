@@ -504,8 +504,12 @@ document root is served, so with the app's folder as the root, keep files
 that aren't for visitors (`.sql` dumps, logs, `.inc` files) out of it, or
 move the site into `public/`.
 
-PHP's version is homeport's, 8.5. A `composer.json`'s `require.php` must
-allow it, or the build stops and says so.
+PHP runs on the newest line homeport runs - 8.3, 8.4 or 8.5, each one PHP
+still patches, at its latest release - that the app's `composer.json`
+`require.php` and every package in its `composer.lock` allow (dev packages
+aren't installed, so they don't count). A package that stops at PHP 8.4
+runs the app on 8.4. If nothing allows one line, the build stops and says
+which requirement rules them out.
 
 Every PHP app runs with homeport's `php.ini`, and its own `php.ini`, if it
 has one, after it (what it sets wins). Errors are logged on stderr and never

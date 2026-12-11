@@ -72,7 +72,7 @@ func TestAPlainPHPAppsInstall(t *testing.T) {
 	if _, err := buildplan.Detect(repo(map[string]string{"composer.json": `{}`, "index.php": "<?php"}), buildplan.Settings{}); err == nil || !strings.Contains(err.Error(), "composer.lock") {
 		t.Errorf("no lockfile: %v", err)
 	}
-	if _, err := buildplan.Detect(repo(map[string]string{"composer.json": `{"require":{"php":"^7.4"}}`, "composer.lock": "{}", "index.php": "<?php"}), buildplan.Settings{}); err == nil || !strings.Contains(err.Error(), "homeport runs PHP 8.5") {
+	if _, err := buildplan.Detect(repo(map[string]string{"composer.json": `{"require":{"php":"^7.4"}}`, "composer.lock": "{}", "index.php": "<?php"}), buildplan.Settings{}); err == nil || !strings.Contains(err.Error(), "homeport runs PHP 8.3, 8.4 or 8.5") {
 		t.Errorf("PHP 7.4: %v", err)
 	}
 	p = detect(t, map[string]string{"index.php": "<?php", "package.json": `{"scripts":{"build":"vite build"}}`, "bun.lock": "{}"}, buildplan.Settings{})

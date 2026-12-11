@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -51,10 +52,12 @@ func (r reader) php(p *Plan, cfg fileConfig, s Settings, pair bool) error {
 	if composer && !r.exists("composer.lock") {
 		return errors.New("composer.json without composer.lock: commit the lockfile, so the build installs what you tested")
 	}
-	if err := r.phpVersion(); err != nil {
+	line, why, err := r.phpVersion()
+	if err != nil {
 		return err
 	}
-	p.Toolchain, p.Image, p.Framework, p.phpRoot = "php", FrankenPHPImage, "PHP", r.phpDocRoot()
+	p.Toolchain, p.Image, p.Framework, p.phpRoot = "php", phpImage(line), "PHP", r.phpDocRoot()
+	p.RuntimeReason = why
 	if composer {
 		p.Install = "composer check-platform-reqs --no-dev --lock && composer install --no-dev --optimize-autoloader --no-interaction"
 	}
@@ -80,37 +83,78 @@ func (r reader) php(p *Plan, cfg fileConfig, s Settings, pair bool) error {
 	return r.laravel(p, cfg, s, true, ssr)
 }
 
-// phpVersion: whether composer.json's require.php allows the PHP homeport
-// runs (PHPVersion, a line: any of its releases). Read as Composer reads a
+// phpVersion: the newest PHP line homeport runs (phpReleases, at the
+// release it runs) that composer.json's require.php and every package
+// composer.lock installs allow - the build installs --no-dev, so not the
+// dev ones - and why, when that isn't the newest. Read as Composer reads a
 // constraint - , or a space is and, | or || is or, ~8.4 is ^8.4 - with the
 // version ranges npm's share (semver.go). One this can't read is left to the
 // build's composer check-platform-reqs.
-func (r reader) phpVersion() error {
-	b, err := r.read("composer.json")
-	if err != nil {
-		return nil
-	}
-	var c struct {
-		Require map[string]any `json:"require"`
-	}
-	if json.Unmarshal(b, &c) != nil {
-		return nil
-	}
-	asked, _ := c.Require["php"].(string)
-	if strings.TrimSpace(asked) == "" {
-		return nil
-	}
-	rng, err := parseRange(composerRange(asked))
-	if err != nil {
-		return nil
-	}
-	line := mustVersion(PHPVersion + ".0")
-	for patch := range 100 {
-		if v := (semver{line[0], line[1], patch}); rng.has(v) {
-			return nil
+func (r reader) phpVersion() (line, why string, err error) {
+	type asks struct{ who, php string }
+	var all []asks
+	if b, err := r.read("composer.json"); err == nil {
+		var c struct {
+			Require map[string]any `json:"require"`
+		}
+		if json.Unmarshal(b, &c) == nil {
+			if php, _ := c.Require["php"].(string); strings.TrimSpace(php) != "" {
+				all = append(all, asks{"composer.json", php})
+			}
 		}
 	}
-	return fmt.Errorf("composer.json requires PHP %q: homeport runs PHP %s", asked, PHPVersion)
+	if b, err := r.read("composer.lock"); err == nil {
+		var l struct {
+			Packages []struct {
+				Name    string         `json:"name"`
+				Require map[string]any `json:"require"`
+			} `json:"packages"`
+		}
+		if json.Unmarshal(b, &l) == nil {
+			for _, p := range l.Packages {
+				if php, _ := p.Require["php"].(string); strings.TrimSpace(php) != "" {
+					all = append(all, asks{"composer.lock's " + p.Name, php})
+				}
+			}
+		}
+	}
+	type rule struct {
+		asks
+		rng versionRange
+	}
+	var rules []rule
+	for _, a := range all {
+		if rng, err := parseRange(composerRange(a.php)); err == nil {
+			rules = append(rules, rule{a, rng})
+		}
+	}
+	runs := "homeport runs PHP " + strings.Join(PHPVersions[:len(PHPVersions)-1], ", ") + " or " + PHPVersions[len(PHPVersions)-1]
+	allows := func(rl rule, rel phpRelease) bool { return rl.rng.has(mustVersion(rel.Version)) }
+	var newer *rule // what rules out the line above the one picked
+	for i := len(phpReleases) - 1; i >= 0; i-- {
+		rel, fits := phpReleases[i], true
+		for _, rl := range rules {
+			if !allows(rl, rel) {
+				if fits && newer == nil {
+					newer = &rl
+				}
+				fits = false
+			}
+		}
+		if !fits {
+			continue
+		}
+		if line = phpLine(rel.Version); i < len(phpReleases)-1 && newer != nil {
+			why = fmt.Sprintf("PHP %s, as %s requires PHP %q", line, newer.who, newer.php)
+		}
+		return line, why, nil
+	}
+	for _, rl := range rules {
+		if !slices.ContainsFunc(phpReleases, func(rel phpRelease) bool { return allows(rl, rel) }) {
+			return "", "", fmt.Errorf("%s requires PHP %q: %s", rl.who, rl.php, runs)
+		}
+	}
+	return "", "", fmt.Errorf("composer.json and composer.lock allow no one PHP: %s", runs)
 }
 
 // ~ with two parts: Composer's lets the minor rise (~8.4 is >=8.4 <9),
