@@ -606,6 +606,10 @@ func (r reader) js(p *Plan, cfg fileConfig, s Settings, runtime, runtimeFrom str
 				"nitro({ preset: 'bun' }) to run on Bun - and homeport runs Nitro's .output/server/index.mjs. Or add a start script that serves it")
 		case pr != nil:
 			return fmt.Errorf("can't tell how this %s app starts: add a start script (like `%s server.js`), or set a start command", pr.name, rt)
+		case deps["@sveltejs/kit"]:
+			// adapter-auto, or none: it builds nothing that serves here
+			return errors.New("SvelteKit's adapter-auto can't pick a server here: install @sveltejs/adapter-node " +
+				"(or adapter-bun, or adapter-static for a static site) and set it in svelte.config.js")
 		}
 		// nothing says it's a server: its api/ folder's handlers, else a
 		// guess, as before - a binary its build makes, else a site folder
