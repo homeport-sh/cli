@@ -113,12 +113,28 @@ func pythonFiles() []string {
 
 // python says whether the app is a Python app: it has Python's project
 // files, and no package.json unless a Python framework is recognised (a
-// JavaScript app may carry a requirements.txt for a script).
+// JavaScript app may carry a requirements.txt for a script) - FastAPI's or
+// Flask's app at the top level, when it's one of those: a builder's export
+// keeps its Python service in a folder of its own, its requirements.txt at
+// the top (strayPython).
 func (r reader) python() bool {
 	if !r.exists("pyproject.toml") && !r.exists("requirements.txt") && !r.exists("Pipfile") && !r.exists("poetry.lock") {
 		return false
 	}
-	return !r.exists("package.json") || r.pyFramework() != ""
+	return !r.exists("package.json") || r.pyFramework() != "" && r.strayPython() == ""
+}
+
+// strayPython: the Python framework a JavaScript app's Python files name
+// with no app of it at the top level, for a warning; "" when there's none.
+func (r reader) strayPython() string {
+	fw := r.pyFramework()
+	if !r.exists("package.json") || (fw != "FastAPI" && fw != "Flask") {
+		return ""
+	}
+	if _, err := r.pyEntry(fw); err == nil {
+		return ""
+	}
+	return fw
 }
 
 // pyFramework is the Python framework recognised, or "".

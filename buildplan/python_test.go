@@ -248,6 +248,29 @@ func TestPythonOrJavaScript(t *testing.T) {
 	if p := detect(t, dj, buildplan.Settings{}); p.Toolchain != "python" {
 		t.Errorf("django: %+v", p)
 	}
+	// a builder's export: a Vite or Next.js app, with a FastAPI or Flask
+	// service in a folder of its own and its requirements.txt at the top -
+	// no app at the top level, so the JavaScript app is what this is
+	for fw, pkg := range map[string]string{
+		"fastapi": `{"scripts":{"build":"vite build"},"devDependencies":{"vite":"^8"}}`,
+		"flask":   `{"scripts":{"build":"next build","start":"next start"},"dependencies":{"next":"16"}}`,
+	} {
+		files := map[string]string{"package.json": pkg, "bun.lock": bunLock, "requirements.txt": fw + "\nuvicorn\n",
+			"services/api/main.py": "from fastapi import FastAPI\napp = FastAPI()\n"}
+		p := detect(t, files, buildplan.Settings{})
+		if p.Toolchain == "python" {
+			t.Errorf("%s export: %+v", fw, p)
+		}
+		if !slices.ContainsFunc(p.Warnings, func(w string) bool { return strings.Contains(w, "requirements.txt") }) {
+			t.Errorf("%s export: no warning %q", fw, p.Warnings)
+		}
+	}
+	// the app at the top level is still Python
+	api := map[string]string{"package.json": `{"scripts":{"build":"vite build"},"devDependencies":{"vite":"^8"}}`, "bun.lock": bunLock,
+		"requirements.txt": "fastapi\nuvicorn\n", "main.py": "from fastapi import FastAPI\napp = FastAPI()\n"}
+	if p := detect(t, api, buildplan.Settings{}); p.Toolchain != "python" {
+		t.Errorf("fastapi at the top: %+v", p)
+	}
 }
 
 // A Python app's front-end assets: a package.json with a build script is

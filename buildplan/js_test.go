@@ -2,6 +2,7 @@ package buildplan_test
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 
@@ -276,11 +277,37 @@ func TestNodeIsAPinnedOfficialRelease(t *testing.T) {
 			t.Errorf("no checksum %s: %s", sum, p.Command)
 		}
 	}
-	for name, v := range map[string]string{"end of life": "18", "too new": "27", "range": ">=27", "nonsense": "banana", "lts/iron": "lts/iron"} {
+	for name, v := range map[string]string{"too new": "27", "range": ">=27", "nonsense": "banana"} {
 		_, err := buildplan.Detect(repo(js(strings.Replace(express, "%s", "", 1), ".nvmrc", v+"\n")), buildplan.Settings{})
 		if err == nil || !strings.Contains(err.Error(), "22, 24 or 26") {
 			t.Errorf("%s (%s): %v", name, v, err)
 		}
+	}
+}
+
+// A pin older than any Node homeport runs (builders' exports pin 18 or 20)
+// runs on the oldest it does, with a warning to test there - not refused.
+func TestAnOldNodePinRunsOnTheOldestSupported(t *testing.T) {
+	express := `{"scripts":{"start":"node server.js"},"dependencies":{"express":"^5"}%s}`
+	for name, files := range map[string]map[string]string{
+		".nvmrc 18":            js(strings.Replace(express, "%s", "", 1), ".nvmrc", "18\n"),
+		".nvmrc 20.12.1":       js(strings.Replace(express, "%s", "", 1), ".nvmrc", "20.12.1\n"),
+		".node-version v18.19": js(strings.Replace(express, "%s", "", 1), ".node-version", "v18.19.1\n"),
+		"lts/iron":             js(strings.Replace(express, "%s", "", 1), ".nvmrc", "lts/iron\n"),
+		"engines ^18":          js(strings.Replace(express, "%s", `,"engines":{"node":"^18"}`, 1)),
+	} {
+		p := detect(t, files, buildplan.Settings{})
+		if p.RuntimeVersion != "22.24.0" || !strings.HasPrefix(p.Image, "node:22.24.0-bookworm@sha256:") {
+			t.Errorf("%s: %s %s", name, p.RuntimeVersion, p.Image)
+		}
+		if !slices.ContainsFunc(p.Warnings, func(w string) bool { return strings.Contains(w, "Node 22") && strings.Contains(w, "22, 24 or 26") }) {
+			t.Errorf("%s: no warning: %q", name, p.Warnings)
+		}
+	}
+	// a supported pin warns nothing
+	p := detect(t, js(strings.Replace(express, "%s", "", 1), ".nvmrc", "22\n"), buildplan.Settings{})
+	if len(p.Warnings) != 0 {
+		t.Errorf("22: %q", p.Warnings)
 	}
 }
 
@@ -494,5 +521,35 @@ func TestTheFilesDetectionReadsForJS(t *testing.T) {
 		if !have[f] {
 			t.Errorf("%s not listed", f)
 		}
+	}
+}
+
+// A Vite site with Express installed and nothing that starts it (Lovable's
+// and Bolt's exports: a server under server/, run apart, or none) is the
+// site - said, with how the server would run as an app of its own. Express
+// alone, with nothing that starts it, is still refused.
+func TestAViteSiteWithExpressBesideItIsTheSite(t *testing.T) {
+	for name, c := range map[string]struct {
+		pkg  string
+		says string
+	}{
+		"no server script": {`{"type":"module","scripts":{"dev":"vite","build":"vite build"},"dependencies":{"express":"^4","react":"^18"},"devDependencies":{"vite":"^5"}}`, "express"},
+		"a server script":  {`{"type":"module","scripts":{"dev":"vite","build":"vite build","server":"node server/index.js"},"dependencies":{"express":"^4"},"devDependencies":{"vite":"^5"}}`, "node server/index.js"},
+	} {
+		p := detect(t, js(c.pkg), buildplan.Settings{})
+		if p.Kind != buildplan.Static || p.Framework != "Vite" || p.Artifact != "dist" {
+			t.Errorf("%s: %+v", name, p)
+		}
+		if !slices.ContainsFunc(p.Warnings, func(w string) bool { return strings.Contains(w, c.says) }) {
+			t.Errorf("%s: warnings %q", name, p.Warnings)
+		}
+	}
+	// a start script still makes it the server
+	p := detect(t, js(`{"scripts":{"build":"vite build","start":"node server/index.js"},"dependencies":{"express":"^4"},"devDependencies":{"vite":"^5"}}`), buildplan.Settings{})
+	if p.Kind != buildplan.Bundle || !strings.Contains(p.Run, "server/index.js") {
+		t.Errorf("start: %+v", p)
+	}
+	if _, err := buildplan.Detect(repo(js(`{"scripts":{"build":"tsc"},"dependencies":{"express":"^4"}}`)), buildplan.Settings{}); err == nil || !strings.Contains(err.Error(), "can't tell how this Express app starts") {
+		t.Errorf("express alone: %v", err)
 	}
 }

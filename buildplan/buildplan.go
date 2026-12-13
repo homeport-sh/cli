@@ -599,6 +599,19 @@ func Detect(fsys fs.FS, s Settings) (Plan, error) {
 	if p.Toolchain == "node" || p.Toolchain == "bun" || p.Toolchain == "none" || p.Backend {
 		p.Warnings = append(p.Warnings, r.apiWarnings(&p, cfg, s)...)
 	}
+	if fw := r.strayPython(); fw != "" && p.Toolchain != "python" {
+		f := "requirements.txt"
+		if !r.exists(f) {
+			f = "pyproject.toml"
+		}
+		p.Warnings = append(p.Warnings, fmt.Sprintf("%s names %s, but no %s app is at the top level (%s): this builds the JavaScript app - "+
+			"to deploy the Python service, make another app with its folder as the root directory", f, fw, fw, strings.Join(pyEntries[:4], ", ")))
+	}
+	if strings.HasPrefix(p.Image, "node:") && r.exists("package.json") {
+		if w := r.oldNodeWarning(r.pkg()); w != "" {
+			p.Warnings = append(p.Warnings, w)
+		}
+	}
 	if member != nil {
 		p.Warnings = append(p.Warnings, member.why+": set the root directory to build another")
 	}
