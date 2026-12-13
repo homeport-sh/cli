@@ -1,6 +1,7 @@
 package buildplan
 
 import (
+	"bytes"
 	_ "embed"
 	"encoding/base64"
 	"encoding/json"
@@ -201,15 +202,60 @@ func (r reader) packageManagerOf(pkg pkgJSON) (name, warning string, err error) 
 	case 1:
 		return have[0], "", nil
 	}
-	file := ""
+	// one missing a dependency package.json lists is stale, left behind
+	// when the project moved on: installing from it fails frozen
+	name, file := have[0], ""
+	if current := slices.DeleteFunc(slices.Clone(have), func(pm string) bool { return r.staleLockfile(pm) }); len(current) > 0 {
+		name = current[0]
+	}
 	for _, l := range lockfiles {
-		if l.pm == have[0] && r.exists(l.file) && file == "" {
+		if l.pm == name && r.exists(l.file) && file == "" {
 			file = l.file
 		}
 	}
-	return have[0], fmt.Sprintf("lockfiles of %s: installing with %s (%s) - delete the others, or name one in package.json's packageManager",
-		strings.Join(have, " and "), have[0], file), nil
+	return name, fmt.Sprintf("lockfiles of %s: installing with %s (%s) - delete the others, or name one in package.json's packageManager",
+		strings.Join(have, " and "), name, file), nil
 }
+
+// staleLockfile: pm's lockfiles here all miss a dependency package.json
+// lists. A name is looked for as it's written (bun.lockb keeps its names as
+// text too), so a lockfile that has it is never called stale.
+func (r reader) staleLockfile(pm string) bool {
+	deps := r.deps()
+	for _, l := range lockfiles {
+		if l.pm != pm {
+			continue
+		}
+		b, err := r.read(l.file)
+		if err != nil {
+			continue
+		}
+		missing := false
+		for d := range deps {
+			missing = missing || !bytes.Contains(b, []byte(d))
+		}
+		if !missing {
+			return false
+		}
+	}
+	return true
+}
+
+// pnpmLockMajor: the pnpm major that writes a lockfileVersion (as Vercel
+// installs it), pinned: corepack's latest pnpm, for a project that names no
+// packageManager, fails what the one it was made with installs (pnpm 11
+// refuses dependency build scripts it wasn't told to run; 10 warns).
+var (
+	pnpmLockVersionRe = regexp.MustCompile(`(?m)^lockfileVersion:\s*['"]?(\d+)`)
+	pnpmLockMajor     = map[string]string{"9": PnpmVersion10, "6": PnpmVersion8, "5": PnpmVersion7}
+)
+
+// pnpm of each major a lockfile's version names (pnpmLockMajor)
+const (
+	PnpmVersion10 = "10.34.9"
+	PnpmVersion8  = "8.15.9"
+	PnpmVersion7  = "7.33.5"
+)
 
 func (r reader) hasLockfile() bool {
 	return slices.ContainsFunc(lockfiles, func(l struct{ pm, file string }) bool { return r.exists(l.file) })
@@ -251,6 +297,12 @@ func (r reader) pmHere(name string, pkg pkgJSON, pinnedBun bool) pm {
 		// build, where every pnpm reads it (pnpm 11 pnpm_config_*, 8 to 10
 		// npm_config_*): pnpm 11's run reinstalls what it finds out of
 		// date, and a flag on the install alone it undoes
+		if !strings.HasPrefix(pkg.PackageManager, "pnpm@") {
+			b, _ := r.read("pnpm-lock.yaml")
+			if m := pnpmLockVersionRe.FindSubmatch(b); m != nil && pnpmLockMajor[string(m[1])] != "" {
+				corepack += " && corepack install -g pnpm@" + pnpmLockMajor[string(m[1])]
+			}
+		}
 		return pm{name: name, setup: corepack + " && export npm_config_node_linker=hoisted pnpm_config_node_linker=hoisted",
 			install: "pnpm install --frozen-lockfile", prune: "pnpm prune --prod", run: "pnpm run"}
 	case "yarn":

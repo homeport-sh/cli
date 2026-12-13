@@ -305,3 +305,53 @@ func TestFoldersBelowAFolderWithNoProject(t *testing.T) {
 		}
 	}
 }
+
+// pnpm without a packageManager is the major its lockfile was written by,
+// not corepack's latest: pnpm 11 and later fail an install whose
+// dependencies' build scripts weren't approved (ERR_PNPM_IGNORED_BUILDS,
+// sharp in a v0 Next.js app, 2026-12-13), where pnpm 10 - what wrote a
+// lockfile 9.0, and what Vercel installs it with - only warns.
+func TestPnpmIsTheLockfilesMajor(t *testing.T) {
+	next := `{"scripts":{"build":"next build"},"dependencies":{"next":"15.2.4","sharp":"0.33.5"}%s}`
+	for name, c := range map[string]struct {
+		pkg, lock, want string
+	}{
+		"lockfile 9.0": {"", "lockfileVersion: '9.0'\n", "corepack install -g pnpm@10."},
+		"lockfile 6.0": {"", "lockfileVersion: '6.0'\n", "corepack install -g pnpm@8."},
+		"lockfile 5.4": {"", "lockfileVersion: 5.4\n", "corepack install -g pnpm@7."},
+	} {
+		p := detect(t, js(strings.Replace(next, "%s", c.pkg, 1), "pnpm-lock.yaml", c.lock), buildplan.Settings{})
+		if !strings.Contains(p.Install, c.want) {
+			t.Errorf("%s: install: %s", name, p.Install)
+		}
+	}
+	// packageManager names its own: corepack installs that one
+	p := detect(t, js(strings.Replace(next, "%s", `,"packageManager":"pnpm@11.24.0"`, 1), "pnpm-lock.yaml", "lockfileVersion: '9.0'\n"), buildplan.Settings{})
+	if strings.Contains(p.Install, "corepack install -g") {
+		t.Errorf("packageManager: install: %s", p.Install)
+	}
+}
+
+// Of lockfiles of more than one manager, one missing a dependency
+// package.json lists is stale - left behind when the project moved on
+// (Lovable's bun.lockb beside the package-lock.json or yarn.lock it's
+// kept up to date since): installing from it fails frozen. The order
+// homeport always had picks among those that aren't.
+func TestAStaleLockfileIsntInstalledFrom(t *testing.T) {
+	pkg := `{"scripts":{"build":"vite build"},"dependencies":{"react":"^18","@anthropic-ai/sdk":"^0.36"},"devDependencies":{"vite":"^5"}}`
+	stale := "\x00react\x00vite\x00"
+	for name, c := range map[string]struct {
+		files map[string]string
+		pm    string
+	}{
+		"stale bun.lockb, yarn.lock": {js(pkg, "bun.lockb", stale, "yarn.lock", "\"@anthropic-ai/sdk@^0.36\":\nreact@^18:\nvite@^5:\n"), "yarn"},
+		"stale bun.lockb, package-lock.json": {js(pkg, "bun.lockb", stale,
+			"package-lock.json", `{"packages":{"node_modules/react":{},"node_modules/@anthropic-ai/sdk":{},"node_modules/vite":{}}}`), "npm"},
+		"both current": {js(pkg, "bun.lockb", stale+"@anthropic-ai/sdk\x00", "package-lock.json", `{"packages":{"node_modules/react":{},"node_modules/@anthropic-ai/sdk":{},"node_modules/vite":{}}}`), "bun"},
+		"both stale":   {js(pkg, "bun.lockb", stale, "package-lock.json", `{"packages":{"node_modules/react":{}}}`), "bun"},
+	} {
+		if p := detect(t, c.files, buildplan.Settings{}); p.PackageManager != c.pm {
+			t.Errorf("%s: %s", name, p.PackageManager)
+		}
+	}
+}
