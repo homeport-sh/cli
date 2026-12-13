@@ -225,7 +225,10 @@ func (r reader) workspaceMembers() ([]string, bool) {
 	}
 	patterns, _ := r.workspacePatterns(pm)
 	pkg, deps := r.pkg(), r.deps()
-	if len(patterns) == 0 || pkg.Scripts["start"] != "" || slices.ContainsFunc(frameworks, func(f string) bool { return deps[f] }) {
+	// a start script of its own makes the root an app - unless it runs a
+	// member's (cd Frontend && npm run start, npm run start -w server)
+	startsMember, _, _ := builtMember(pkg.Scripts["start"])
+	if len(patterns) == 0 || pkg.Scripts["start"] != "" && startsMember == "" || slices.ContainsFunc(frameworks, func(f string) bool { return deps[f] }) {
 		return nil, false
 	}
 	return r.members(patterns), true
@@ -250,7 +253,18 @@ func (r reader) workspaceApp() (*rootApp, error) {
 				return a, nil
 			}
 		}
-		return nil, fmt.Errorf("the repository's root is a workspace, and its build script (%s) builds %q, which isn't one of its packages - set the root directory to the app's folder", said, name)
+		if !strings.HasPrefix(said, "cd ") {
+			return nil, fmt.Errorf("the repository's root is a workspace, and its build script (%s) builds %q, which isn't one of its packages - set the root directory to the app's folder", said, name)
+		}
+	}
+	// its build builds them all, and its start runs one
+	if name, _, said := builtMember(pkg.Scripts["start"]); name != "" {
+		for _, m := range members {
+			mr := reader{fsys: r.fsys, root: m}
+			if name == m || strings.TrimPrefix(name, "./") == m || mr.pkgName() == name {
+				return &rootApp{dir: m, why: "the repository's root is a workspace, and its start script (" + said + ") runs " + m}, nil
+			}
+		}
 	}
 	var apps []string
 	for _, m := range members {
@@ -322,12 +336,37 @@ func (r reader) members(patterns []string) []string {
 // script it runs there, and the command that said so; "" when it builds
 // none, or several.
 func builtMember(build string) (name, script, said string) {
+	cd := "" // the folder a cd before it went into
 	for _, cmd := range strings.Split(build, "&&") {
 		f := strings.Fields(strings.TrimSpace(cmd))
 		if len(f) > 0 && (f[0] == "npx" || f[0] == "bunx") {
 			f = f[1:]
 		}
 		if len(f) == 0 {
+			continue
+		}
+		if f[0] == "cd" {
+			if len(f) != 2 || cd != "" || name != "" {
+				return "", "", ""
+			}
+			cd = strings.TrimSuffix(strings.Trim(f[1], `'"`), "/")
+			continue
+		}
+		if cd != "" {
+			// cd <member> && <package manager> [run] <script>
+			if !slices.Contains([]string{"npm", "pnpm", "yarn", "bun"}, f[0]) || name != "" {
+				return "", "", ""
+			}
+			var rest []string
+			for _, x := range f[1:] {
+				if !strings.HasPrefix(x, "-") && x != "run" && x != "run-script" {
+					rest = append(rest, x)
+				}
+			}
+			if len(rest) != 1 {
+				return "", "", ""
+			}
+			name, script, said = cd, rest[0], strings.TrimSpace(build)
 			continue
 		}
 		var n, s string

@@ -10,6 +10,7 @@ import (
 	"path"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -604,6 +605,8 @@ func (r reader) js(p *Plan, cfg fileConfig, s Settings, runtime, runtimeFrom str
 			return fmt.Errorf("TanStack Start's build without Nitro is dist/server/server.js, a request handler with no server: " +
 				"run npm install nitro (or your package manager's add), then add nitro() from 'nitro/vite' to vite.config's plugins - " +
 				"nitro({ preset: 'bun' }) to run on Bun - and homeport runs Nitro's .output/server/index.mjs. Or add a start script that serves it")
+		case pr != nil && pr.name == "Express" && deps["vite"] && !deps["@sveltejs/kit"]:
+			return r.viteBesideExpress(p, pkg, pmName)
 		case pr != nil:
 			return fmt.Errorf("can't tell how this %s app starts: add a start script (like `%s server.js`), or set a start command", pr.name, rt)
 		case deps["@sveltejs/kit"]:
@@ -707,6 +710,27 @@ func (r reader) js(p *Plan, cfg fileConfig, s Settings, runtime, runtimeFrom str
 		p.Run = runArgs(rt, entry, flags, args)
 	}
 	p.Assets = r.frameworkAssets(pr, false)
+	return nil
+}
+
+// viteBesideExpress plans a Vite site with Express installed beside it and
+// nothing that starts it - Lovable's and Bolt's exports: their server, when
+// there is one, runs apart (a server script, or a folder of its own) - as
+// the site, saying how the server would run as an app of its own.
+func (r reader) viteBesideExpress(p *Plan, pkg pkgJSON, pmName string) error {
+	p.Framework, p.Kind, p.Artifact, p.StaticFallback = "Vite", Static, "dist", false
+	if err := r.siteToolchain(p, pkg, pmName); err != nil {
+		return err
+	}
+	w := "express is installed, but no start script runs a server: this deploys the Vite site (dist)"
+	if st, err := parseStart(pkg.Scripts, "server", 0); err == nil && st.file != "" {
+		w += fmt.Sprintf(" - its server script (%s) runs apart: to deploy that server too, make another app of this repository whose start command runs %s", st.says, st.file)
+	} else if sv := strings.TrimSpace(pkg.Scripts["server"]); sv != "" {
+		w += fmt.Sprintf(" - its server script (%s) runs apart: to deploy that server too, make another app of this repository with a start command that runs it", sv)
+	} else {
+		w += " - add a start script for the app to run a server instead"
+	}
+	p.Warnings = append(p.Warnings, w)
 	return nil
 }
 
@@ -1261,26 +1285,47 @@ func nodeImage(v string) string {
 // .nvmrc, .node-version, else engines.node - and what asked; the current
 // LTS when nothing does.
 func (r reader) nodeVersion(pkg pkgJSON) (string, string, error) {
-	asked, from := "", ""
-	for _, f := range []string{".nvmrc", ".node-version"} {
-		if v := r.firstLine(f); v != "" {
-			asked, from = v, f
-			break
-		}
-	}
-	if asked == "" {
-		if e, ok := pkg.Engines["node"].(string); ok && strings.TrimSpace(e) != "" {
-			asked, from = e, "engines.node"
-		}
-	}
+	asked, from := r.nodeAsked(pkg)
 	if asked == "" {
 		return DefaultNode, "", nil
 	}
 	v, err := pickNode(asked)
+	if errors.Is(err, errOldNode) {
+		return v, fmt.Sprintf("Node %s, the oldest homeport runs: %s asks for %s", v, from, asked), nil
+	}
 	if err != nil {
 		return "", "", fmt.Errorf("%s asks for Node %q: %w", from, asked, err)
 	}
 	return v, fmt.Sprintf("Node %s, as %s asks (%s)", v, from, asked), nil
+}
+
+// nodeAsked is the Node version the project names, and where: .nvmrc, else
+// .node-version, else engines.node. "" when none does.
+func (r reader) nodeAsked(pkg pkgJSON) (asked, from string) {
+	for _, f := range []string{".nvmrc", ".node-version"} {
+		if v := r.firstLine(f); v != "" {
+			return v, f
+		}
+	}
+	if e, ok := pkg.Engines["node"].(string); ok && strings.TrimSpace(e) != "" {
+		return e, "engines.node"
+	}
+	return "", ""
+}
+
+// oldNodeWarning: a pin older than any Node homeport runs (an export's 18
+// or 20) runs on the oldest it does - said, for the app to be tested there.
+func (r reader) oldNodeWarning(pkg pkgJSON) string {
+	asked, from := r.nodeAsked(pkg)
+	if asked == "" {
+		return ""
+	}
+	v, err := pickNode(asked)
+	if !errors.Is(err, errOldNode) {
+		return ""
+	}
+	return fmt.Sprintf("%s asks for Node %s, older than homeport runs (%s): it builds and runs on Node %s - test the app on Node %s and update %s",
+		from, strings.TrimSpace(asked), supportedNode(), v, strings.Split(v, ".")[0], from)
 }
 
 func supportedNode() string {
@@ -1291,12 +1336,22 @@ func supportedNode() string {
 	return strings.Join(majors[:len(majors)-1], ", ") + " or " + majors[len(majors)-1]
 }
 
+// nodeOldLTS: LTS codenames of lines older than any homeport runs.
+var nodeOldLTS = []string{"iron", "hydrogen", "gallium", "fermium", "erbium", "dubnium", "carbon", "boron", "argon"}
+
+// errOldNode: the version asked is older than any homeport runs; the
+// version returned with it is the oldest it does.
+var errOldNode = errors.New("older than homeport runs")
+
 // pickNode: a bare version (22, v22.11.0) is its major line's release;
 // lts/* the default; lts/<codename> its line; node/latest the newest; a
-// range the default if it's in it, else the newest that is.
+// range the default if it's in it, else the newest that is. Older than
+// every line it runs: the oldest, with errOldNode.
 func pickNode(asked string) (string, error) {
 	a := strings.ToLower(strings.TrimSpace(asked))
 	bad := fmt.Errorf("homeport runs Node %s", supportedNode())
+	oldest := nodeReleases[0].Version
+	oldestMajor, _ := strconv.Atoi(strings.Split(oldest, ".")[0])
 	switch {
 	case a == "lts/*" || a == "lts":
 		return DefaultNode, nil
@@ -1304,11 +1359,17 @@ func pickNode(asked string) (string, error) {
 		if major, ok := nodeLTS[strings.TrimPrefix(a, "lts/")]; ok {
 			return nodeMajor(major, bad)
 		}
+		if slices.Contains(nodeOldLTS, strings.TrimPrefix(a, "lts/")) {
+			return oldest, errOldNode
+		}
 		return "", bad
 	case a == "node" || a == "latest" || a == "current" || a == "stable":
 		return nodeReleases[len(nodeReleases)-1].Version, nil
 	}
 	if bare := strings.TrimPrefix(a, "v"); versionRe.MatchString(bare) {
+		if major, err := strconv.Atoi(strings.Split(bare, ".")[0]); err == nil && major < oldestMajor {
+			return oldest, errOldNode
+		}
 		return nodeMajor(strings.Split(bare, ".")[0], bad)
 	}
 	rng, err := parseRange(a)
@@ -1321,6 +1382,12 @@ func pickNode(asked string) (string, error) {
 	for i := len(nodeReleases) - 1; i >= 0; i-- {
 		if rng.has(mustVersion(nodeReleases[i].Version)) {
 			return nodeReleases[i].Version, nil
+		}
+	}
+	// a range of older lines only (^18, 18.x, <21)
+	for major := oldestMajor - 1; major >= 4; major-- {
+		if rng.has(mustVersion(fmt.Sprintf("%d.0.0", major))) || rng.has(mustVersion(fmt.Sprintf("%d.99.0", major))) {
+			return oldest, errOldNode
 		}
 	}
 	return "", bad

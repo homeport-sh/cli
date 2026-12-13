@@ -399,3 +399,38 @@ func TestAWorkspacesRootThatsSaidSuggestsItsApp(t *testing.T) {
 		t.Errorf("the member as the root: %q", p.SuggestedRoot)
 	}
 }
+
+// A workspace's root whose scripts go into one member - `cd Frontend && npm
+// run start` (v0's exports), or `npm run start -w <member>` when the build
+// builds them all - builds that member, as if its folder had been set.
+func TestAWorkspacesRootStartingAMemberBuildsIt(t *testing.T) {
+	cases := map[string]struct {
+		files           map[string]string
+		root, framework string
+	}{
+		"cd into it": {map[string]string{
+			"package.json":          `{"name":"root","workspaces":["Frontend"],"scripts":{"dev":"cd Frontend && npm run dev","build":"cd Frontend && npm run build","start":"cd Frontend && npm run start"}}`,
+			"package-lock.json":     npmLock,
+			"Frontend/package.json": `{"name":"my-v0-project","scripts":{"build":"next build","start":"next start"},"dependencies":{"next":"16"}}`,
+		}, "Frontend", "Next.js"},
+		"its start names it": {map[string]string{
+			"package.json":          `{"name":"mfc","workspaces":["apps/web","server"],"scripts":{"build":"npm run build -w @mfc/web && npm run build -w @mfc/server","start":"npm run start -w @mfc/server"}}`,
+			"package-lock.json":     npmLock,
+			"apps/web/package.json": `{"name":"@mfc/web","scripts":{"build":"vite build"},"devDependencies":{"vite":"^7"}}`,
+			"server/package.json":   `{"name":"@mfc/server","scripts":{"build":"tsc","start":"node dist/index.js"},"dependencies":{"express":"^5"}}`,
+		}, "server", "Express"},
+	}
+	for name, c := range cases {
+		p, err := buildplan.Detect(repo(c.files), buildplan.Settings{})
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
+			continue
+		}
+		if p.Root != c.root || p.Framework != c.framework {
+			t.Errorf("%s: %+v", name, p)
+		}
+		if !slices.ContainsFunc(p.Warnings, func(w string) bool { return strings.Contains(w, c.root) }) {
+			t.Errorf("%s: the plan doesn't say it chose %s: %q", name, c.root, p.Warnings)
+		}
+	}
+}
