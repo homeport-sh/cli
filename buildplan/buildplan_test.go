@@ -294,16 +294,16 @@ func TestAPHPAppShipsAsABundle(t *testing.T) {
 }
 
 // A Laravel app (it requires laravel/framework, as the dashboard tells) is
-// built with the caches that don't depend on its environment - its events
-// and its routes - so a wake doesn't make them: each is
+// built with its events cached - they don't depend on its environment or its
+// path - so a wake doesn't make them: each is
 // files read in a sandbox, where that's slow. Its config isn't cached: that
 // holds the environment, which the app gets when it runs, and which changes
 // without a build. An app that can't boot without its environment is built
 // without them, as before. Other PHP apps and a build command a person set
 // are left as they are.
 func TestALaravelAppIsBuiltWithItsCaches(t *testing.T) {
-	const caches = "{ php artisan event:cache && php artisan route:cache" +
-		" || echo \"homeport: built without Laravel's event and route caches (artisan couldn't make them here); the app runs without them\" >&2; }"
+	const caches = "{ php artisan event:cache" +
+		" || echo \"homeport: built without Laravel's event cache (artisan couldn't make it here); the app runs without it\" >&2; }"
 	laravel := map[string]string{"composer.json": `{"require":{"laravel/framework":"^13.0"}}`, "composer.lock": "{}"}
 	p := detect(t, laravel, buildplan.Settings{})
 	// (and the release runner that compiles its views after: laravel.go)
@@ -318,6 +318,12 @@ func TestALaravelAppIsBuiltWithItsCaches(t *testing.T) {
 	// (the release compiles them)
 	if strings.Contains(p.Command, "view:cache") {
 		t.Fatalf("views cached where they're never read: %q", p.Command)
+	}
+	// nor its routes: a cached closure keeps its file's absolute path, the
+	// build's - Laravel's own /up loads its page by it, and answered 500 from
+	// the release's path (the release caches them)
+	if strings.Contains(p.Command, "route:cache") {
+		t.Fatalf("routes cached at the build's path: %q", p.Command)
 	}
 	// with Octane, and wherever the bundle lands
 	octane := map[string]string{"composer.json": `{"require":{"laravel/framework":"^13.0","laravel/octane":"^2.13"}}`, "composer.lock": "{}"}
