@@ -300,16 +300,16 @@ type Process struct {
 // wakes. An app runs on the newest line its composer.json and composer.lock
 // allow (php.go). Pinned by digest: a tag can be pushed again.
 var phpReleases = []phpRelease{
-	{"8.3.37", "sha256:574dae90ea0a7d5ed5f0aa393746003ae965320ba040e2e91ee74f82777bfacf"},
-	{"8.4.28", "sha256:954c3b5dea2ed0efebbf1ae082feb454f0c92ae2d1a2303da14e3b2329b7bfb4"},
-	{"8.5.13", "sha256:ade2170d232fa195f2160cdc7dbdc0edd5dfaf91b144dfe5302eb15b20417acc"},
+	{"8.3.38", "sha256:c16a9f650e2fd944e9fbde91056c3c73ec86a4b18f370a06f8a0a573593a8c8a"},
+	{"8.4.29", "sha256:ae7b91b672d3d0a68394baa2f911b05003551d3dab889201bc4900c659292b74"},
+	{"8.5.14", "sha256:b0066fdb78783a73dd707697e4f0c0a60bb99a2f7e66e90908d54e9e2ec45cd2"},
 }
 
 type phpRelease struct{ Version, Digest string }
 
 // frankenPHPTag is the rest of a FrankenPHP base's tag, after its PHP line:
 // FrankenPHP's version and Bun's
-const frankenPHPTag = "1.14.1-bun1.4.5"
+const frankenPHPTag = "1.14.1-bun1.4.5-2"
 
 // PHPVersions are the PHP lines homeport runs (8.5), oldest first.
 var PHPVersions = func() (v []string) {
