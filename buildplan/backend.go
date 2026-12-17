@@ -69,29 +69,40 @@ func CheckBackendPaths(paths []string) error {
 }
 
 func checkBackendPath(p string) error {
-	if p == "" || p[0] != '/' {
-		return fmt.Errorf("backend path %q: starts with /", p)
-	}
 	if p == "/" {
 		return errors.New("backend path /: every path - that's a backend app, not one beside a renderer")
 	}
+	return checkPath("backend path", p)
+}
+
+// checkPath: p is a path rule homeport.yaml may name (backend paths,
+// protect): from the root, a segment at a time - letters, digits and
+// . _ ~ -, never . or .., no trailing / - at most maxBackendPath bytes,
+// none of the host's own. what names the key in the error.
+func checkPath(what, p string) error {
+	if p == "" || p[0] != '/' {
+		return fmt.Errorf("%s %q: starts with /", what, p)
+	}
 	if len(p) > maxBackendPath {
-		return fmt.Errorf("backend path %.40q...: at most %d bytes", p, maxBackendPath)
+		return fmt.Errorf("%s %.40q...: at most %d bytes", what, p, maxBackendPath)
+	}
+	if p == "/" {
+		return nil
 	}
 	for _, seg := range strings.Split(p[1:], "/") {
 		if seg == "" {
-			return fmt.Errorf("backend path %q: no empty segment or trailing /", p)
+			return fmt.Errorf("%s %q: no empty segment or trailing /", what, p)
 		}
 		if seg == "." || seg == ".." {
-			return fmt.Errorf("backend path %q: no . or .. segment", p)
+			return fmt.Errorf("%s %q: no . or .. segment", what, p)
 		}
 		if strings.Trim(seg, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._~-") != "" {
-			return fmt.Errorf("backend path %q: letters, digits and . _ ~ - only", p)
+			return fmt.Errorf("%s %q: letters, digits and . _ ~ - only", what, p)
 		}
 	}
 	for _, r := range reservedPaths {
 		if under(p, r) {
-			return fmt.Errorf("backend path %q: %s is the host's", p, r)
+			return fmt.Errorf("%s %q: %s is the host's", what, p, r)
 		}
 	}
 	return nil
