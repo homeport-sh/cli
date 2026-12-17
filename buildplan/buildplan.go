@@ -358,19 +358,20 @@ const (
 )
 
 // LaravelCaches is what a Laravel app's build caches before it's bundled:
-// what doesn't depend on the app's environment - its events and its routes
-// - so that a wake doesn't make them (each is files read, and in a sandbox
-// that's slow). Not its config, which holds the environment: the app gets
-// that when it runs, and it changes without a build. Not its compiled
-// views: Blade names each by its template's absolute path (unless the app
-// sets view.relative_hash), and the build's path isn't the release's, so
-// views compiled here would never be read: the release command compiles
-// them, where the app serves from (laravel.go). An app whose artisan needs its
-// environment to boot is built without the caches, as before, and says so.
-// Braced, so its fallback catches only artisan's failure: the builder runs
-// install && command, and a failed install must stop the build.
-const LaravelCaches = "{ php artisan event:cache && php artisan route:cache" +
-	" || echo \"homeport: built without Laravel's event and route caches (artisan couldn't make them here); the app runs without them\" >&2; }"
+// its events, which depend on neither its environment nor its path, so that
+// a wake doesn't make them (each is files read, and in a sandbox that's
+// slow). Not its config, which holds the environment: the app gets that when
+// it runs, and it changes without a build. Not its routes or its compiled
+// views: a cached route closure keeps its file's absolute path (Laravel's own
+// /up loads its page by it), and Blade names each compiled view by its
+// template's (unless the app sets view.relative_hash); the build's path isn't
+// the release's, so the release command caches both, where the app serves
+// from (laravel.go). An app whose artisan needs its environment to boot is
+// built without the cache, and says so. Braced, so its fallback catches only
+// artisan's failure: the builder runs install && command, and a failed
+// install must stop the build.
+const LaravelCaches = "{ php artisan event:cache" +
+	" || echo \"homeport: built without Laravel's event cache (artisan couldn't make it here); the app runs without it\" >&2; }"
 
 // SiteFolders are where a build's static site lands, tried in order when a
 // guessed binary isn't there.

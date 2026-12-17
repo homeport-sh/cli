@@ -62,7 +62,8 @@ const wrapFile = ".homeport/wrap"
 // (view.relative_hash is off by default, and only config sets it), so views
 // compiled at build, at another path, would never be read. The release runs
 // .homeport/release.php, which runs the app's own release command first,
-// then artisan view:cache into storage/framework/views, the release's own.
+// then artisan view:cache into storage/framework/views, the release's own,
+// and artisan route:cache (a cached route closure keeps its file's path).
 const (
 	releasePHPF   = ".homeport/release.php"
 	releaseRunner = "php-cli " + releasePHPF + " ./bin"
