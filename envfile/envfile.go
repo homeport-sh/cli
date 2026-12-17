@@ -35,8 +35,9 @@ var reservedExact = map[string]bool{
 var reservedPrefix = []string{"LD_", "BASH_FUNC_", "HOMEPORT_", "SANDBOX_"}
 
 // appFacing are HOMEPORT_* names homeport sets on an app for the app to read,
-// steering nothing in the engine: the queue's kick URL (design/queues.md).
-var appFacing = map[string]bool{"HOMEPORT_QUEUE_KICK_URL": true}
+// steering nothing in the engine: the queue's kick URL (design/queues.md)
+// and the key that checks the edge's Homeport-User (design/edge-protect.md).
+var appFacing = map[string]bool{"HOMEPORT_QUEUE_KICK_URL": true, "HOMEPORT_AUTH_PUBLIC_KEY": true}
 
 // Reserved reports whether name is one homeportd must refuse however well
 // formed it is. The same denylist is enforced in homeportd itself; this is the
