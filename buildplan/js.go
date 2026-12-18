@@ -41,9 +41,9 @@ var nodeReleases = []nodeRelease{
 	{"24.24.0", "sha256:2eff7bfe375e165896a9398f15ec98647a1882909c9fb31fca16dd3e1dfe3624", map[string]string{
 		"x86_64":  "33a44002e9325102d5c6b62ded489d780fa5de598991538bc3c83187718ce48f",
 		"aarch64": "b8f5804352b9aa4f85b08680b5f0f9d98b3fa1f8962ba6666b81bc9d4e1bc04d"}},
-	{"26.15.0", "sha256:b355f0cc26c413eda7a4e04be3d14a992b5aa37ee2a5d772f626f01f77c47255", map[string]string{
-		"x86_64":  "8d6c23efd53826dd23137d83c44b504c0909357067947bfc3245513ad42027c6",
-		"aarch64": "0a641ff36b2298049753e28ff4b53a89d94d2047eff914307920861278f21ce3"}},
+	{"26.15.1", "sha256:6b66aa7127c32ec7d85f8848f27144d574d5a8dae9616489ade726b912329eae", map[string]string{
+		"x86_64":  "6ed25b3b5f44fc7cc4802bd4e71535b0a55a0b693f4d60c7f134b0ee06042a33",
+		"aarch64": "62ef2e996f2243b00e542354359321a1fad6325906847ae49f6df1db3c2b5f5b"}},
 }
 
 // DefaultNode is the Node a project that says none runs: the current LTS.
