@@ -453,7 +453,7 @@ func (r reader) apiApp(p *Plan, a *apiScan, cfg fileConfig, site, pmName, runtim
 
 	build := cfg.Build.Command
 	if build == "" && pkg.Scripts[r.buildScript()] != "" {
-		build = m.run + " " + r.buildScript()
+		build = join(r.packagesBuild(m), m.run+" "+r.buildScript())
 	}
 	p.build, p.assemble = build, join(assemble("app", m, rt, bin, sums, "", false, nil, r.ws), apiStep(a, site, rt, hasPkg))
 	p.Command = join(p.build, p.assemble)
