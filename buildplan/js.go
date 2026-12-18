@@ -62,8 +62,8 @@ const (
 )
 
 var bunSum = map[string]string{
-	"x86_64":  "f05d28a3862f4b84395c7fa32480b835dd47482e80b7e7a49a115227f0c06083",
-	"aarch64": "04778f1f42399a69d086853e9c7af4acf574b2f21a43d0dc673853d8b84a2923",
+	"x86_64":  "323303f7f3d43ff465f76d452a6a3a4a95c1493f76a4441b3f819f9a4e197f63",
+	"aarch64": "7f88e16aa5cf5a683d25b6896d10f1c9bd3d3c060055f668c309904da4d04a29",
 }
 
 // CorepackVersion installs pnpm and Yarn where the image has no corepack
