@@ -357,7 +357,7 @@ func TestAWorkspacesRootsManagedVarsAreItsApps(t *testing.T) {
 	for _, m := range buildplan.ManagedVars(repo(files), buildplan.Settings{}) {
 		names = append(names, m.Name)
 	}
-	if !slices.Contains(names, "RSC_SIGNING_SECRET") {
+	if !slices.Contains(names, "RSC_SIGNING_SECRET") || !slices.Contains(names, "APP_URL") {
 		t.Errorf("%q", names)
 	}
 }
