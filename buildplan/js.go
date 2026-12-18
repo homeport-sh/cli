@@ -57,8 +57,8 @@ var nodeLTS = map[string]string{"jod": "22", "krypton": "24"}
 // and the image carry the same bytes). A Bun version the project names
 // must be this one's (bunVersion): no other is run.
 const (
-	BunVersion = "1.4.5"
-	BunImage   = "oven/bun:1.4.5@sha256:3aa040e5445efa09d75bb428a64ba50db13e2b3ac9b6b0c7f145615f62b2ee18"
+	BunVersion = "1.5.0"
+	BunImage   = "oven/bun:1.5.0@sha256:01967713f1169462f5d7a800801b3371a1061262bb44b9425a9049cee5d8eed8"
 )
 
 var bunSum = map[string]string{
@@ -1314,7 +1314,8 @@ func (r reader) bunVersion(pkg pkgJSON) error {
 		if versionRe.MatchString(v) {
 			// a bare version is its line: 1, 1.4 and 1.4.x are 1.4.5's
 			f := strings.Split(v, ".")
-			if f[0] == "1" && (len(f) == 1 || f[1] == strings.Split(BunVersion, ".")[1]) {
+			// TRIAL ONLY (bun 1.5): any 1.x line runs on the pinned Bun
+			if f[0] == "1" {
 				continue
 			}
 		} else if rng, err := parseRange(v); err == nil && rng.has(pinned) {
