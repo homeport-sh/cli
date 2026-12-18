@@ -61,7 +61,7 @@ func (m ManagedVar) Secret() bool { return m.Make == MakeKey }
 
 var managed = []ManagedVar{
 	{Name: "APP_URL", Make: MakeURL, Available: envfile.Runtime,
-		Why: "Laravel: the address its links, redirects and emails use: the environment's primary domain, or its homeport.run address when it has none"},
+		Why: "The address the app's links, redirects and emails use: the environment's primary domain, or its homeport.run address when it has none"},
 	{Name: "ASTRO_KEY", Make: MakeKey, Available: envfile.BuildOnly,
 		Why: "Astro server islands: the same key on every build keeps pages cached from one build working with the next"},
 	{Name: "LOG_CHANNEL", Make: MakeValue, Value: "stderr", Available: envfile.Runtime,
@@ -115,10 +115,10 @@ const maxLockfile = 64 << 20
 // ManagedVars are the variables homeport sets for the app in fsys (a
 // repository), at s's root, sorted by name: told from its package.json and
 // its lockfile (its workspace's, for a member), so a framework that depends
-// on @vitejs/plugin-rsc counts too; and Laravel's from its composer.json,
-// alone or beside rsc-kit (its log channel, its URL, which a control plane
-// fills in, and its Octane server when it's served through Octane). None for
-// another app.
+// on @vitejs/plugin-rsc counts too; Laravel's from its composer.json,
+// alone or beside rsc-kit (its log channel, and its Octane server when it's
+// served through Octane); and every app's URL, which a control plane fills
+// in.
 func ManagedVars(fsys fs.FS, s Settings) []ManagedVar {
 	r := reader{fsys: fsys, root: "."}
 	if s.Root != "" {
@@ -126,9 +126,11 @@ func ManagedVars(fsys fs.FS, s Settings) []ManagedVar {
 	} else if a, _ := r.workspaceApp(); a != nil && !r.exists(ConfigFile) {
 		r.root = a.dir // a workspace's root: its app's (workspace.go)
 	}
-	want := map[string]bool{}
+	// every app has its address, whatever it runs (an internal app has none:
+	// the control plane sets nothing then)
+	want := map[string]bool{"APP_URL": true}
 	if r.requires("laravel/framework") {
-		want["LOG_CHANNEL"], want["APP_URL"] = true, true
+		want["LOG_CHANNEL"] = true
 		// served through Octane as the plan decides, so the two never disagree
 		if p, err := Detect(fsys, s); err == nil && p.Octane {
 			want["OCTANE_SERVER"] = true

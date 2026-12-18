@@ -23,8 +23,8 @@ func managedNames(t *testing.T, files map[string]string, s buildplan.Settings) [
 // which homeport sets for an app, are told from its files: Next.js's action
 // key and deployment ID, @vitejs/plugin-rsc's key (from the lockfile, so a
 // framework that depends on it - Waku - counts), rsc-kit's signing secret,
-// a server-rendered Astro app's key, and Laravel's log channel and URL,
-// wherever Laravel runs.
+// a server-rendered Astro app's key, Laravel's log channel wherever
+// Laravel runs, and every app's URL.
 func TestTheVariablesAFrameworkNeedsHomeportToSet(t *testing.T) {
 	const next = `{"scripts":{"build":"next build"},"dependencies":{"next":"16.4.2","react":"19"}}`
 	for name, c := range map[string]struct {
@@ -32,34 +32,34 @@ func TestTheVariablesAFrameworkNeedsHomeportToSet(t *testing.T) {
 		s     buildplan.Settings
 		want  []string
 	}{
-		"Next.js": {js(next), buildplan.Settings{}, []string{"NEXT_DEPLOYMENT_ID", "NEXT_SERVER_ACTIONS_ENCRYPTION_KEY"}},
+		"Next.js": {js(next), buildplan.Settings{}, []string{"APP_URL", "NEXT_DEPLOYMENT_ID", "NEXT_SERVER_ACTIONS_ENCRYPTION_KEY"}},
 		"rsc-kit, bun.lock": {js(`{"dependencies":{"@rsc-kit/core":"0.30.19"},"devDependencies":{"@vitejs/plugin-rsc":"0.5.38","vite":"8"}}`,
 			"bun.lock", `{"packages":{"@vitejs/plugin-rsc":["@vitejs/plugin-rsc@0.5.38"]}}`),
-			buildplan.Settings{}, []string{"RSC_ACTION_ENCRYPTION_KEY", "RSC_SIGNING_SECRET", "RSC_TRUST_FORWARDED"}},
+			buildplan.Settings{}, []string{"APP_URL", "RSC_ACTION_ENCRYPTION_KEY", "RSC_SIGNING_SECRET", "RSC_TRUST_FORWARDED"}},
 		"Waku, transitive, package-lock.json": {js(`{"dependencies":{"waku":"1.0.0-rc.3"}}`,
 			"package-lock.json", `{"packages":{"node_modules/waku":{},"node_modules/@vitejs/plugin-rsc":{"version":"0.5.38"}}}`),
-			buildplan.Settings{}, []string{"RSC_ACTION_ENCRYPTION_KEY"}},
+			buildplan.Settings{}, []string{"APP_URL", "RSC_ACTION_ENCRYPTION_KEY"}},
 		"plugin-rsc, pnpm-lock.yaml": {js(`{"dependencies":{"react-router":"8"}}`,
 			"pnpm-lock.yaml", "packages:\n  '@vitejs/plugin-rsc@0.5.38':\n    resolution: {}\n"),
-			buildplan.Settings{}, []string{"RSC_ACTION_ENCRYPTION_KEY"}},
+			buildplan.Settings{}, []string{"APP_URL", "RSC_ACTION_ENCRYPTION_KEY"}},
 		"plugin-rsc, yarn.lock": {js(`{"dependencies":{"react-router":"8"}}`,
 			"yarn.lock", "\"@vitejs/plugin-rsc@^0.5.38\":\n  version \"0.5.38\"\n"),
-			buildplan.Settings{}, []string{"RSC_ACTION_ENCRYPTION_KEY"}},
+			buildplan.Settings{}, []string{"APP_URL", "RSC_ACTION_ENCRYPTION_KEY"}},
 		"TanStack Start": {js(`{"dependencies":{"@tanstack/react-start":"1.169.3","nitro":"3"}}`,
 			"package-lock.json", `{"packages":{"node_modules/@tanstack/react-start":{}}}`),
-			buildplan.Settings{}, nil},
+			buildplan.Settings{}, []string{"APP_URL"}},
 		"TanStack Start with RSC": {js(`{"dependencies":{"@tanstack/react-start":"1.169.3","@tanstack/react-start-rsc":"1","@vitejs/plugin-rsc":"0.5.38"}}`,
 			"package-lock.json", `{"packages":{"node_modules/@vitejs/plugin-rsc":{}}}`),
-			buildplan.Settings{}, []string{"RSC_ACTION_ENCRYPTION_KEY"}},
+			buildplan.Settings{}, []string{"APP_URL", "RSC_ACTION_ENCRYPTION_KEY"}},
 		"Astro, server": {js(`{"dependencies":{"astro":"7.4.0","@astrojs/node":"11.1.8"}}`,
 			"astro.config.mjs", "export default defineConfig({ output: 'server', adapter: node({ mode: 'standalone' }) })"),
-			buildplan.Settings{}, []string{"ASTRO_KEY"}},
+			buildplan.Settings{}, []string{"APP_URL", "ASTRO_KEY"}},
 		"Astro, static": {js(`{"dependencies":{"astro":"7.4.0"}}`, "astro.config.mjs", "export default defineConfig({})"),
-			buildplan.Settings{}, nil},
-		"a plain Vite app": {js(`{"dependencies":{"react":"19"},"devDependencies":{"vite":"8"}}`), buildplan.Settings{}, nil},
+			buildplan.Settings{}, []string{"APP_URL"}},
+		"a plain Vite app": {js(`{"dependencies":{"react":"19"},"devDependencies":{"vite":"8"}}`), buildplan.Settings{}, []string{"APP_URL"}},
 		"a lockfile that only mentions it": {js(`{"dependencies":{"react":"19"}}`,
-			"package-lock.json", `{"packages":{"node_modules/@vitejs/plugin-rsc-helper":{}}}`), buildplan.Settings{}, nil},
-		"a Go app": {map[string]string{"go.mod": "module x\n\ngo 1.27\n"}, buildplan.Settings{}, nil},
+			"package-lock.json", `{"packages":{"node_modules/@vitejs/plugin-rsc-helper":{}}}`), buildplan.Settings{}, []string{"APP_URL"}},
+		"a Go app": {map[string]string{"go.mod": "module x\n\ngo 1.27\n"}, buildplan.Settings{}, []string{"APP_URL"}},
 		"rsc-kit beside Laravel": {laravel(nil, "package.json", `{"dependencies":{"@rsc-kit/core":"0.35.0"}}`, "bun.lock", "{}"),
 			buildplan.Settings{}, []string{"APP_URL", "LOG_CHANNEL", "RSC_HOST_CALL_SECRET", "RSC_SIGNING_SECRET", "RSC_TRUST_FORWARDED"}},
 		"Laravel":           {laravel(nil), buildplan.Settings{}, []string{"APP_URL", "LOG_CHANNEL"}},
@@ -67,17 +67,17 @@ func TestTheVariablesAFrameworkNeedsHomeportToSet(t *testing.T) {
 		"Laravel in a folder": {map[string]string{"api/composer.json": `{"require":{"laravel/framework":"^12.0"}}`, "api/composer.lock": "{}"},
 			buildplan.Settings{Root: "api"}, []string{"APP_URL", "LOG_CHANNEL"}},
 		"a PHP app that isn't Laravel": {map[string]string{"composer.json": `{"require":{"symfony/framework-bundle":"^7.0"}}`, "composer.lock": "{}"},
-			buildplan.Settings{}, nil},
-		"plain PHP": {map[string]string{"index.php": "<?php echo 1;"}, buildplan.Settings{}, nil},
+			buildplan.Settings{}, []string{"APP_URL"}},
+		"plain PHP": {map[string]string{"index.php": "<?php echo 1;"}, buildplan.Settings{}, []string{"APP_URL"}},
 		"rsc-kit beside Go": {map[string]string{"go.mod": "module x\n\ngo 1.27\n", "package.json": `{"dependencies":{"@rsc-kit/core":"0.35.0"}}`, "bun.lock": "{}"},
-			buildplan.Settings{}, []string{"RSC_HOST_CALL_SECRET", "RSC_SIGNING_SECRET", "RSC_TRUST_FORWARDED"}},
+			buildplan.Settings{}, []string{"APP_URL", "RSC_HOST_CALL_SECRET", "RSC_SIGNING_SECRET", "RSC_TRUST_FORWARDED"}},
 		"Next.js in a folder": {map[string]string{"apps/web/package.json": next, "apps/web/package-lock.json": npmLock},
-			buildplan.Settings{Root: "apps/web"}, []string{"NEXT_DEPLOYMENT_ID", "NEXT_SERVER_ACTIONS_ENCRYPTION_KEY"}},
+			buildplan.Settings{Root: "apps/web"}, []string{"APP_URL", "NEXT_DEPLOYMENT_ID", "NEXT_SERVER_ACTIONS_ENCRYPTION_KEY"}},
 		"plugin-rsc in a workspace's lockfile": {map[string]string{
 			"package.json":          `{"workspaces":["apps/*"]}`,
 			"bun.lock":              `{"packages":{"@vitejs/plugin-rsc":["@vitejs/plugin-rsc@0.5.38"]}}`,
 			"apps/web/package.json": `{"name":"web","dependencies":{"@rsc-kit/core":"0.30.19"}}`,
-		}, buildplan.Settings{Root: "apps/web"}, []string{"RSC_ACTION_ENCRYPTION_KEY", "RSC_SIGNING_SECRET", "RSC_TRUST_FORWARDED"}},
+		}, buildplan.Settings{Root: "apps/web"}, []string{"APP_URL", "RSC_ACTION_ENCRYPTION_KEY", "RSC_SIGNING_SECRET", "RSC_TRUST_FORWARDED"}},
 	} {
 		got := managedNames(t, c.files, c.s)
 		if fmt.Sprint(got) != fmt.Sprint(c.want) {
@@ -188,21 +188,34 @@ func TestLaravelsDefaultsAreValues(t *testing.T) {
 	}
 }
 
-// Laravel's APP_URL is the environment's address, which only the control
+// Every app's APP_URL is its environment's address, which only the control
 // plane knows (its primary domain, or its homeport.run name): declared
-// here with no value, seen at runtime, and the person may set another.
-func TestLaravelsURLIsTheControlPlanes(t *testing.T) {
-	var got *buildplan.ManagedVar
-	for _, m := range buildplan.ManagedVars(repo(laravel(nil)), buildplan.Settings{}) {
-		if m.Name == "APP_URL" {
-			got = &m
+// here with no value, seen at runtime alone (never by a build, so a domain
+// change never needs one), and the person may set another. Whatever the
+// app is: Laravel, any framework, none, a static site.
+func TestEveryAppsURLIsTheControlPlanes(t *testing.T) {
+	for name, files := range map[string]map[string]string{
+		"Laravel":       laravel(nil),
+		"a Go app":      {"go.mod": "module x\n\ngo 1.27\n"},
+		"a static site": {"index.html": "<!doctype html><title>x</title>"},
+		"nothing known": {"README.md": "hello"},
+	} {
+		var got *buildplan.ManagedVar
+		for _, m := range buildplan.ManagedVars(repo(files), buildplan.Settings{}) {
+			if m.Name == "APP_URL" {
+				got = &m
+			}
 		}
-	}
-	if got == nil {
-		t.Fatal("no APP_URL for a Laravel app")
-	}
-	if got.Make != buildplan.MakeURL || got.Value != "" || got.Available != envfile.Runtime || got.Fixed || got.Previous != "" || got.Why == "" {
-		t.Errorf("APP_URL: %+v, want made from the URL at runtime, not fixed", *got)
+		if got == nil {
+			t.Errorf("%s: no APP_URL", name)
+			continue
+		}
+		if got.Make != buildplan.MakeURL || got.Value != "" || got.Available != envfile.Runtime || got.Fixed || got.Previous != "" || got.Why == "" {
+			t.Errorf("%s: APP_URL: %+v, want made from the URL at runtime, not fixed", name, *got)
+		}
+		if strings.HasPrefix(got.Why, "Laravel") {
+			t.Errorf("%s: APP_URL says %q: it is every app's", name, got.Why)
+		}
 	}
 }
 
