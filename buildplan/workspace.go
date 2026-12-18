@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"path"
 	"regexp"
 	"slices"
@@ -417,4 +418,81 @@ func builtMember(build string) (name, script, said string) {
 		name, script, said = n, s, strings.TrimSpace(cmd)
 	}
 	return name, script, said
+}
+
+// packagesBuild: the step that builds, at the workspace's root, the
+// workspace's packages a member uses - by name, and through theirs - that
+// have a build of their own (a package compiled to dist/ isn't there until
+// it's built), dependencies first. It runs before the member's own build,
+// in a subshell: the member's build, and the bundle after it, stay in its
+// folder. "" when the app isn't a member, or none of them has a build.
+func (r reader) packagesBuild(m pm) string {
+	w := r.ws
+	if w == nil {
+		return ""
+	}
+	root := r.lock()
+	patterns, _ := root.workspacePatterns(m.name)
+	byName := map[string]reader{}
+	for _, d := range root.members(patterns) {
+		mr := reader{fsys: r.fsys, root: d}
+		if n := mr.pkgName(); pkgNameRe.MatchString(n) && n != w.name && d != r.root {
+			byName[n] = mr
+		}
+	}
+	var order []string // the packages with a build, each after those it uses
+	seen := map[string]bool{}
+	var visit func(deps map[string]bool)
+	visit = func(deps map[string]bool) {
+		for _, n := range slices.Sorted(maps.Keys(deps)) {
+			mr, ok := byName[n]
+			if !ok || seen[n] {
+				continue
+			}
+			seen[n] = true
+			visit(mr.deps())
+			if mr.pkg().Scripts["build"] != "" {
+				order = append(order, n)
+			}
+		}
+	}
+	visit(r.deps())
+	if len(order) == 0 {
+		return ""
+	}
+	var steps []string
+	switch {
+	case w.name != "" && root.exists("turbo.json") && root.deps()["turbo"] && root.saysPackageManager():
+		// Turborepo builds them as its turbo.json says (Turborepo 2 runs
+		// only where the root says its package manager); loose, so the
+		// build's variables reach them
+		turbo := map[string]string{"pnpm": "pnpm exec turbo", "yarn": "yarn turbo", "bun": "bunx turbo"}[m.name]
+		steps = []string{cmpOr(turbo, "npx turbo") + " run build --filter=" + w.name + "^... --env-mode=loose"}
+	case w.name != "" && m.name == "pnpm":
+		steps = []string{`pnpm --filter "` + w.name + `^..." run --if-present build`}
+	default:
+		for _, n := range order {
+			steps = append(steps, map[string]string{
+				"bun":  "bun run --filter " + n + " build",
+				"pnpm": "pnpm --filter " + n + " run build",
+				"yarn": "yarn workspace " + n + " run build",
+				"npm":  "npm run build --if-present -w " + n,
+			}[m.name])
+		}
+	}
+	return "(cd " + w.up + " && " + join(steps...) + ")"
+}
+
+// saysPackageManager: package.json names its package manager - its
+// packageManager, or devEngines' packageManager.
+func (r reader) saysPackageManager() bool {
+	var p struct {
+		PackageManager string `json:"packageManager"`
+		DevEngines     struct {
+			PackageManager json.RawMessage `json:"packageManager"`
+		} `json:"devEngines"`
+	}
+	b, _ := r.read("package.json")
+	_ = json.Unmarshal(b, &p)
+	return p.PackageManager != "" || len(p.DevEngines.PackageManager) > 0 && string(p.DevEngines.PackageManager) != "null"
 }

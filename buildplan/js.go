@@ -561,7 +561,7 @@ func (r reader) js(p *Plan, cfg fileConfig, s Settings, runtime, runtimeFrom str
 		}
 		p.Runtime, p.RuntimeVersion, p.RuntimeReason = "bun", BunVersion, c.reason
 		if p.Command == "" {
-			p.Command = cmpOr(c.build, m.run+" "+r.buildScript())
+			p.Command = join(r.packagesBuild(m), cmpOr(c.build, m.run+" "+r.buildScript()))
 		}
 		p.Artifact = c.artifact
 		return nil
@@ -729,6 +729,7 @@ func (r reader) js(p *Plan, cfg fileConfig, s Settings, runtime, runtimeFrom str
 			// Next's own default, when the config doesn't say
 			build = "NEXT_PRIVATE_STANDALONE=1 " + build
 		}
+		build = join(r.packagesBuild(m), build)
 	}
 	if build == "" && layout != "app" {
 		return fmt.Errorf("%s needs a build: package.json has no build script", name)
@@ -935,7 +936,7 @@ func (r reader) siteToolchain(p *Plan, pkg pkgJSON, pmName string) error {
 		m := r.pmFor(pmName, pkg, true)
 		p.Toolchain, p.Image, p.Install = "bun", BunImage, m.install
 		if p.Command == "" {
-			p.Command = m.run + " " + r.buildScript()
+			p.Command = join(r.packagesBuild(m), m.run+" "+r.buildScript())
 		}
 	} else {
 		v, _, err := r.nodeVersion(pkg)
@@ -946,7 +947,7 @@ func (r reader) siteToolchain(p *Plan, pkg pkgJSON, pmName string) error {
 		p.Toolchain, p.Image, p.setup = "node", nodeImage(v), m.setup
 		p.Install = join(p.setup, m.install)
 		if p.Command == "" {
-			p.Command = m.run + " " + r.buildScript()
+			p.Command = join(r.packagesBuild(m), m.run+" "+r.buildScript())
 		}
 	}
 	if p.Framework == "" {
