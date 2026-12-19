@@ -235,10 +235,10 @@ func TestAPHPAppShipsAsABundle(t *testing.T) {
 		!strings.Contains(p.Command, " && frankenphp-bundle . .homeport-bundle && mv -T .homeport-bundle/frankenphp .homeport-bundle/bin") || p.Run != "run --config .homeport/web.caddyfile --adapter caddyfile" {
 		t.Fatalf("default: %+v", p)
 	}
-	// on the newest PHP line's base with the static FrankenPHP and Bun 1.4.5, pinned by
+	// on the newest PHP line's base with the static FrankenPHP and Bun 1.5.0, pinned by
 	// digest, whose bundles' opcache skips timestamp checks and keeps its
 	// compiled scripts across wakes; homeport's php.ini survives an app's own
-	if p.Image != "ghcr.io/homeport-sh/frankenphp:8.5-1.14.2-bun1.4.5@sha256:7b7bc0dcf5adc911c550c3c745d6e24ae9dff2158c47670b0a913773953550f6" {
+	if p.Image != "ghcr.io/homeport-sh/frankenphp:8.5-1.14.2-bun1.5.0@sha256:ec213d46f78bb028338cf5d3b2df41ba4c93df3f224f5891ed4757e942e29f70" {
 		t.Fatalf("image: %s", p.Image)
 	}
 	if b, _ := json.Marshal(p); !strings.Contains(string(b), `"kind":"bundle"`) {

@@ -57,13 +57,13 @@ var nodeLTS = map[string]string{"jod": "22", "krypton": "24"}
 // and the image carry the same bytes). A Bun version the project names
 // must be this one's (bunVersion): no other is run.
 const (
-	BunVersion = "1.4.5"
-	BunImage   = "oven/bun:1.4.5@sha256:3aa040e5445efa09d75bb428a64ba50db13e2b3ac9b6b0c7f145615f62b2ee18"
+	BunVersion = "1.5.0"
+	BunImage   = "oven/bun:1.5.0@sha256:01967713f1169462f5d7a800801b3371a1061262bb44b9425a9049cee5d8eed8"
 )
 
 var bunSum = map[string]string{
-	"x86_64":  "f05d28a3862f4b84395c7fa32480b835dd47482e80b7e7a49a115227f0c06083",
-	"aarch64": "04778f1f42399a69d086853e9c7af4acf574b2f21a43d0dc673853d8b84a2923",
+	"x86_64":  "323303f7f3d43ff465f76d452a6a3a4a95c1493f76a4441b3f819f9a4e197f63",
+	"aarch64": "7f88e16aa5cf5a683d25b6896d10f1c9bd3d3c060055f668c309904da4d04a29",
 }
 
 // CorepackVersion installs pnpm and Yarn where the image has no corepack
@@ -1294,8 +1294,8 @@ func compiledName(build string) string {
 }
 
 // bunVersion: whether the Bun the project names - packageManager,
-// .bun-version, engines.bun - is the pinned one: 1, 1.4, 1.4.x, or a range
-// it's in. Anything else is refused, as Node outside its pinned lines is:
+// .bun-version, engines.bun - runs on the pinned one: 1, any 1.x up to it,
+// or a range it's in. Anything else is refused, as Node outside its pinned lines is:
 // every Bun homeport runs is pinned by digest and checksum.
 func (r reader) bunVersion(pkg pkgJSON) error {
 	asked := []struct{ from, v string }{{"package.json's packageManager", r.packageManager("bun")}, {".bun-version", r.firstLine(".bun-version")}}
@@ -1312,17 +1312,25 @@ func (r reader) bunVersion(pkg pkgJSON) error {
 			continue
 		}
 		if versionRe.MatchString(v) {
-			// a bare version is its line: 1, 1.4 and 1.4.x are 1.4.5's
+			// a bare version is its line: 1, and any 1.x up to the pinned
+			// one, runs on it - Bun 1.x keeps working code working
 			f := strings.Split(v, ".")
-			if f[0] == "1" && (len(f) == 1 || f[1] == strings.Split(BunVersion, ".")[1]) {
+			if f[0] == "1" && (len(f) == 1 || minorAtMost(f[1], BunVersion)) {
 				continue
 			}
 		} else if rng, err := parseRange(v); err == nil && rng.has(pinned) {
 			continue
 		}
-		return fmt.Errorf("%s asks for Bun %q: homeport runs Bun %s - ask for 1.4 (or a range it's in)", a.from, a.v, BunVersion)
+		return fmt.Errorf("%s asks for Bun %q: homeport runs Bun %s - ask for %s or older 1.x (or a range it's in)", a.from, a.v, BunVersion, BunVersion)
 	}
 	return nil
+}
+
+// minorAtMost: whether minor is a number no greater than version's minor
+func minorAtMost(minor, version string) bool {
+	m, err := strconv.Atoi(minor)
+	p, err2 := strconv.Atoi(strings.Split(version, ".")[1])
+	return err == nil && err2 == nil && m <= p
 }
 
 func nodeImage(v string) string {

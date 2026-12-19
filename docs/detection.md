@@ -255,10 +255,12 @@ Test that before you rely on it. Elysia, SvelteKit's adapter-bun and Bun's own `
   that line, `node` runs the newest, and a range (`>=20`, `^22`) runs the
   default if it's in the range, else the newest that is. Any other version
   is refused.
-- **Bun.** homeport runs 1.4.5. A version the project names
-  (`packageManager`, `.bun-version`, `engines.bun`) must be that one's: `1`,
-  `1.4`, `1.4.x`, or a range it's in. Any other is refused, because every
-  Bun homeport runs is pinned by digest and checksum.
+- **Bun.** homeport runs 1.5.0. A version the project names
+  (`packageManager`, `.bun-version`, `engines.bun`) runs on it when it is
+  `1`, any 1.x up to 1.5 (`bun@1.4.3` runs on 1.5.0: Bun 1.x keeps working
+  code working), or a range 1.5.0 is in. A newer one, or a range that
+  leaves 1.5.0 out, is refused: every Bun homeport runs is pinned by digest
+  and checksum.
 
 The build image is the official one, pinned by digest (`node:<v>-bookworm`,
 `oven/bun:<v>`). The binary that ships as `bin` is the image's, checked
@@ -655,7 +657,7 @@ on a paid plan homeport raises the app's memory if it runs out.
 Unless the renderer is compiled, the pinned official binary ships in the
 bundle as `.homeport/node` or `.homeport/bun`, checked against its
 sha256: Node from nodejs.org's tarball, at the version `.nvmrc`, `.node-version` or `engines.node` asks
-for (24 by default), or Bun 1.4.5. The plan says which runtime it chose and
+for (24 by default), or Bun 1.5.0. The plan says which runtime it chose and
 why (`runtime`, `runtime_version`, `runtime_reason`; a compiled renderer
 is `bun`, and its reason says it's compiled), and `ssr` is `inertia`.
 
@@ -791,7 +793,7 @@ design, and what's still open, is in
 
 A Python app beside a `package.json` is Python only when a Python framework
 is recognised. When that `package.json` has a `build` script, its front-end
-is built with homeport's pinned Bun (1.4.5, fetched by its sha256, as a
+is built with homeport's pinned Bun (1.5.0, fetched by its sha256, as a
 Laravel app's is): `bun install` (`--frozen-lockfile` with a `bun.lock`),
 then `bun run build`, after the Python dependencies and before
 `collectstatic`, so Django collects what it built. `node_modules` never
