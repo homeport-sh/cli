@@ -312,26 +312,29 @@ func TestAnOldNodePinRunsOnTheOldestSupported(t *testing.T) {
 }
 
 // Bun is pinned too: by digest, its binary checked. A version the project
-// names must be the pinned one's (1, 1.4, 1.4.x, or a range it's in) -
+// names must be the pinned one or an older 1.x (or a range it's in) -
 // anything else is refused, as Node's is: no image here is unpinned.
 func TestBunIsPinnedUnlessTheProjectSaysOtherwise(t *testing.T) {
 	elysia := `{"scripts":{"start":"bun src/index.ts"},"dependencies":{"elysia":"^1"}%s}`
 	p := detect(t, js(strings.Replace(elysia, "%s", "", 1), "bun.lock", "{}"), buildplan.Settings{})
-	if p.Image != buildplan.BunImage || p.RuntimeVersion != buildplan.BunVersion || !strings.Contains(p.Command, "f05d28a3862f4b84395c7fa32480b835dd47482e80b7e7a49a115227f0c06083") {
+	if p.Image != buildplan.BunImage || p.RuntimeVersion != buildplan.BunVersion || !strings.Contains(p.Command, "323303f7f3d43ff465f76d452a6a3a4a95c1493f76a4441b3f819f9a4e197f63") {
 		t.Fatalf("pinned: %+v", p)
 	}
-	for _, ok := range []string{`,"engines":{"bun":">=1.1"}`, `,"packageManager":"bun@1.4.0"`, `,"engines":{"bun":"1"}`} {
+	// an older 1.x runs on the pinned Bun: Bun 1.x keeps working code working
+	for _, ok := range []string{`,"engines":{"bun":">=1.1"}`, `,"packageManager":"bun@1.4.3"`, `,"packageManager":"bun@1.2.20"`, `,"engines":{"bun":"1"}`, `,"engines":{"bun":"1.3"}`} {
 		p = detect(t, js(strings.Replace(elysia, "%s", ok, 1), "bun.lock", "{}"), buildplan.Settings{})
 		if p.Image != buildplan.BunImage || p.RuntimeVersion != buildplan.BunVersion {
 			t.Errorf("%s: %+v", ok, p)
 		}
 	}
 	for name, files := range map[string]map[string]string{
-		"packageManager":       js(strings.Replace(elysia, "%s", `,"packageManager":"bun@1.2.20"`, 1), "bun.lock", "{}"),
-		"a minor that floats":  js(strings.Replace(elysia, "%s", "", 1), "bun.lock", "{}", ".bun-version", "1.3\n"),
+		// newer than the pinned Bun, or a range that leaves it out
+		"packageManager":       js(strings.Replace(elysia, "%s", `,"packageManager":"bun@1.9.0"`, 1), "bun.lock", "{}"),
+		"a newer minor":        js(strings.Replace(elysia, "%s", "", 1), "bun.lock", "{}", ".bun-version", "1.9\n"),
+		"another major":        js(strings.Replace(elysia, "%s", "", 1), "bun.lock", "{}", ".bun-version", "2\n"),
 		"engines out of range": js(strings.Replace(elysia, "%s", `,"engines":{"bun":"<1.3"}`, 1), "bun.lock", "{}"),
 		// Bun beside Node, in an npm app: refused the same, not forced
-		".bun-version on npm": js(`{"scripts":{"start":"bun src/index.ts"},"dependencies":{"hono":"^4"}}`, ".bun-version", "1.2.0\n"),
+		".bun-version on npm": js(`{"scripts":{"start":"bun src/index.ts"},"dependencies":{"hono":"^4"}}`, ".bun-version", "1.9.0\n"),
 	} {
 		if _, err := buildplan.Detect(repo(files), buildplan.Settings{}); err == nil || !strings.Contains(err.Error(), "Bun "+buildplan.BunVersion) {
 			t.Errorf("%s: %v", name, err)

@@ -141,10 +141,14 @@ func TestTheSSRRuntimeIsChosenByTheProjectsSignals(t *testing.T) {
 	if p := detect(t, laravel([]string{inertia}, "package.json", pkg("}"), "package-lock.json", "{}", ".nvmrc", "18"), buildplan.Settings{}); p.RuntimeVersion != "22.24.0" {
 		t.Errorf(".nvmrc 18: %s", p.RuntimeVersion)
 	}
+	// an older Bun 1.x runs on the pinned one
+	if p := detect(t, laravel([]string{inertia}, "package.json", pkg("}"), "bun.lock", "{}", ".bun-version", "1.3"), buildplan.Settings{}); p.RuntimeVersion != buildplan.BunVersion {
+		t.Errorf(".bun-version 1.3: %s", p.RuntimeVersion)
+	}
 	// a version homeport doesn't pin is refused, as a JavaScript app's is
 	for name, files := range map[string]map[string]string{
 		"node 27": laravel([]string{inertia}, "package.json", pkg("}"), "package-lock.json", "{}", ".nvmrc", "27"),
-		"bun 1.3": laravel([]string{inertia}, "package.json", pkg("}"), "bun.lock", "{}", ".bun-version", "1.3"),
+		"bun 1.9": laravel([]string{inertia}, "package.json", pkg("}"), "bun.lock", "{}", ".bun-version", "1.9"),
 	} {
 		if _, err := buildplan.Detect(repo(files), buildplan.Settings{}); err == nil {
 			t.Errorf("%s: no error", name)
