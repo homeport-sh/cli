@@ -258,12 +258,8 @@ func reqResError(file string) string {
 }
 
 // apiOff says why api/ is left alone whatever it holds, or "": what the
-// person said, a project of its own in it, a Worker's, a workspace's root,
-// a backend beside a renderer (backend.go).
+// person said, a project of its own in it, a Worker's, a workspace's root.
 func (r reader) apiOff(cfg fileConfig, s Settings) string {
-	if r.pairs(cfg, s) {
-		return "a backend beside rsc-kit's renderer is the app's server"
-	}
 	for _, m := range apiManifests {
 		if r.exists("api/" + m) {
 			return "api/" + m + " makes it a project of its own"

@@ -195,3 +195,14 @@ func TestTheQueueRunnerDrainsAndReports(t *testing.T) {
 		t.Errorf("not an option: %d %s", r.code, r.calls)
 	}
 }
+
+func write(t *testing.T, dir, name, body string, mode os.FileMode) {
+	t.Helper()
+	p := filepath.Join(dir, name)
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, []byte(body), mode); err != nil {
+		t.Fatal(err)
+	}
+}
