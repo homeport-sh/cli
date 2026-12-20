@@ -31,9 +31,11 @@ func TestReservedNamesAreRefused(t *testing.T) {
 		// legitimate, must stay allowed
 		"PATH": false, "DATABASE_URL": false, "NODE_ENV": false, "LDAP_URL": false, "ENVIRONMENT": false,
 		// homeport's own, set on the app for it to read: it steers nothing
-		"HOMEPORT_QUEUE_KICK_URL": false,
-		"HOMEPORT_AUTH_PUBLIC_KEY": false,
+		"HOMEPORT_QUEUE_KICK_URL":   false,
+		"HOMEPORT_AUTH_PUBLIC_KEY":  false,
 		"HOMEPORT_AUTH_PUBLIC_KEYX": true,
+		"HOMEPORT_NOTIFY_URL":       false,
+		"HOMEPORT_NOTIFY_URLX":      true,
 	} {
 		if got := envfile.Reserved(name); got != reserved {
 			t.Errorf("Reserved(%q) = %v, want %v", name, got, reserved)
