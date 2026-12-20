@@ -60,8 +60,8 @@ func TestTheVariablesAFrameworkNeedsHomeportToSet(t *testing.T) {
 		"a lockfile that only mentions it": {js(`{"dependencies":{"react":"19"}}`,
 			"package-lock.json", `{"packages":{"node_modules/@vitejs/plugin-rsc-helper":{}}}`), buildplan.Settings{}, []string{"APP_URL"}},
 		"a Go app": {map[string]string{"go.mod": "module x\n\ngo 1.27\n"}, buildplan.Settings{}, []string{"APP_URL"}},
-		"rsc-kit beside Laravel": {laravel(nil, "package.json", `{"dependencies":{"@rsc-kit/core":"0.35.0"}}`, "bun.lock", "{}"),
-			buildplan.Settings{}, []string{"APP_URL", "LOG_CHANNEL", "RSC_HOST_CALL_SECRET", "RSC_SIGNING_SECRET", "RSC_TRUST_FORWARDED"}},
+		"Laravel with rsc-kit in package.json": {laravel(nil, "package.json", `{"dependencies":{"@rsc-kit/core":"0.35.0"}}`, "bun.lock", "{}"),
+			buildplan.Settings{}, []string{"APP_URL", "LOG_CHANNEL", "RSC_SIGNING_SECRET", "RSC_TRUST_FORWARDED"}},
 		"Laravel":           {laravel(nil), buildplan.Settings{}, []string{"APP_URL", "LOG_CHANNEL"}},
 		"Laravel with Vite": {laravel(nil, "package.json", `{"devDependencies":{"vite":"7","laravel-vite-plugin":"2"}}`), buildplan.Settings{}, []string{"APP_URL", "LOG_CHANNEL"}},
 		"Laravel in a folder": {map[string]string{"api/composer.json": `{"require":{"laravel/framework":"^12.0"}}`, "api/composer.lock": "{}"},
@@ -69,8 +69,8 @@ func TestTheVariablesAFrameworkNeedsHomeportToSet(t *testing.T) {
 		"a PHP app that isn't Laravel": {map[string]string{"composer.json": `{"require":{"symfony/framework-bundle":"^7.0"}}`, "composer.lock": "{}"},
 			buildplan.Settings{}, []string{"APP_URL"}},
 		"plain PHP": {map[string]string{"index.php": "<?php echo 1;"}, buildplan.Settings{}, []string{"APP_URL"}},
-		"rsc-kit beside Go": {map[string]string{"go.mod": "module x\n\ngo 1.27\n", "package.json": `{"dependencies":{"@rsc-kit/core":"0.35.0"}}`, "bun.lock": "{}"},
-			buildplan.Settings{}, []string{"APP_URL", "RSC_HOST_CALL_SECRET", "RSC_SIGNING_SECRET", "RSC_TRUST_FORWARDED"}},
+		"Go with rsc-kit in package.json": {map[string]string{"go.mod": "module x\n\ngo 1.27\n", "package.json": `{"dependencies":{"@rsc-kit/core":"0.35.0"}}`, "bun.lock": "{}"},
+			buildplan.Settings{}, []string{"APP_URL", "RSC_SIGNING_SECRET", "RSC_TRUST_FORWARDED"}},
 		"Next.js in a folder": {map[string]string{"apps/web/package.json": next, "apps/web/package-lock.json": npmLock},
 			buildplan.Settings{Root: "apps/web"}, []string{"APP_URL", "NEXT_DEPLOYMENT_ID", "NEXT_SERVER_ACTIONS_ENCRYPTION_KEY"}},
 		"plugin-rsc in a workspace's lockfile": {map[string]string{
@@ -91,7 +91,7 @@ func TestTheVariablesAFrameworkNeedsHomeportToSet(t *testing.T) {
 func TestHowEachManagedVariableIsMade(t *testing.T) {
 	files := js(`{"dependencies":{"next":"16","@rsc-kit/core":"0.30","astro":"7","@astrojs/node":"11"}}`,
 		"package-lock.json", `{"packages":{"node_modules/@vitejs/plugin-rsc":{}}}`,
-		"astro.config.mjs", "export default defineConfig({ output: 'server' })", "go.mod", "module x\n\ngo 1.27\n", "bun.lock", "{}") // a Go backend beside rsc-kit
+		"astro.config.mjs", "export default defineConfig({ output: 'server' })")
 	got := map[string]buildplan.ManagedVar{}
 	for _, m := range buildplan.ManagedVars(repo(files), buildplan.Settings{}) {
 		got[m.Name] = m
@@ -109,7 +109,6 @@ func TestHowEachManagedVariableIsMade(t *testing.T) {
 		"NEXT_DEPLOYMENT_ID":                 {buildplan.MakeRelease, envfile.BuildOnly, true, ""},
 		"RSC_ACTION_ENCRYPTION_KEY":          {buildplan.MakeKey, envfile.Build, true, ""},
 		"RSC_SIGNING_SECRET":                 {buildplan.MakeKey, envfile.Runtime, false, "RSC_SIGNING_SECRET_PREVIOUS"},
-		"RSC_HOST_CALL_SECRET":               {buildplan.MakeKey, envfile.Runtime, false, "RSC_HOST_CALL_SECRET_PREVIOUS"},
 		"ASTRO_KEY":                          {buildplan.MakeKey, envfile.BuildOnly, false, ""},
 		"RSC_TRUST_FORWARDED":                {buildplan.MakeValue, envfile.Runtime, false, ""},
 	} {
@@ -137,7 +136,7 @@ func TestHowEachManagedVariableIsMade(t *testing.T) {
 // homeport's from a person's: the two action keys' availability is fixed
 // whoever sets them.
 func TestAManagedNameIsKnownWithoutTheApp(t *testing.T) {
-	for _, n := range []string{"NEXT_SERVER_ACTIONS_ENCRYPTION_KEY", "NEXT_DEPLOYMENT_ID", "RSC_ACTION_ENCRYPTION_KEY", "RSC_SIGNING_SECRET", "RSC_HOST_CALL_SECRET", "RSC_TRUST_FORWARDED", "ASTRO_KEY", "LOG_CHANNEL", "APP_URL"} {
+	for _, n := range []string{"NEXT_SERVER_ACTIONS_ENCRYPTION_KEY", "NEXT_DEPLOYMENT_ID", "RSC_ACTION_ENCRYPTION_KEY", "RSC_SIGNING_SECRET", "RSC_TRUST_FORWARDED", "ASTRO_KEY", "LOG_CHANNEL", "APP_URL"} {
 		if m, ok := buildplan.Managed(n); !ok || m.Name != n {
 			t.Errorf("Managed(%q) = %+v, %v", n, m, ok)
 		}
@@ -150,7 +149,7 @@ func TestAManagedNameIsKnownWithoutTheApp(t *testing.T) {
 		}
 	}
 	names := buildplan.ManagedNames()
-	if !slices.IsSorted(names) || len(names) != 10 {
+	if !slices.IsSorted(names) || len(names) != 9 {
 		t.Errorf("ManagedNames = %v", names)
 	}
 	// homeport's keys are build variables: a build may take every one
@@ -253,7 +252,7 @@ func TestOctaneIsToldItRunsOnFrankenPHP(t *testing.T) {
 		"Octane switched off":        {octane, buildplan.Settings{Octane: &off}, false},
 		"a start command of its own": {octane, buildplan.Settings{Run: "php-server"}, false},
 		"Laravel without Octane":     {laravel(nil), buildplan.Settings{}, false},
-		"Octane beside rsc-kit": {laravel([]string{"laravel/octane"}, "package.json", `{"scripts":{"build":"vite build"},"dependencies":{"@rsc-kit/core":"0.35.0"}}`, "bun.lock", "{}"),
+		"Octane, rsc-kit in package.json": {laravel([]string{"laravel/octane"}, "package.json", `{"scripts":{"build":"vite build"},"dependencies":{"@rsc-kit/core":"0.35.0"}}`, "bun.lock", "{}"),
 			buildplan.Settings{}, true},
 	} {
 		var got *buildplan.ManagedVar

@@ -75,8 +75,6 @@ var managed = []ManagedVar{
 	{Name: "RSC_ACTION_ENCRYPTION_KEY", Make: MakeKey, Available: envfile.Build, Fixed: true,
 		Why: "React server actions (@vitejs/plugin-rsc): the same key on every build keeps forms in open tabs working across deploys. " +
 			"rsc-kit reads it; another framework needs rsc({ defineEncryptionKey: \"process.env.RSC_ACTION_ENCRYPTION_KEY\" })"},
-	{Name: "RSC_HOST_CALL_SECRET", Make: MakeKey, Available: envfile.Runtime, Previous: "RSC_HOST_CALL_SECRET_PREVIOUS",
-		Why: "rsc-kit beside a backend: proves the renderer's calls to the backend, and the backend's to it, the same on every copy of the app"},
 	{Name: "RSC_SIGNING_SECRET", Make: MakeKey, Available: envfile.Runtime, Previous: "RSC_SIGNING_SECRET_PREVIOUS",
 		Why: "rsc-kit: signs what a page watches for changes, the same on every copy of the app"},
 	{Name: "RSC_TRUST_FORWARDED", Make: MakeValue, Value: "1", Available: envfile.Runtime,
@@ -115,9 +113,8 @@ const maxLockfile = 64 << 20
 // ManagedVars are the variables homeport sets for the app in fsys (a
 // repository), at s's root, sorted by name: told from its package.json and
 // its lockfile (its workspace's, for a member), so a framework that depends
-// on @vitejs/plugin-rsc counts too; Laravel's from its composer.json,
-// alone or beside rsc-kit (its log channel, and its Octane server when it's
-// served through Octane); and every app's URL, which a control plane fills
+// on @vitejs/plugin-rsc counts too; Laravel's from its composer.json (its
+// log channel, and its Octane server when it's served through Octane); and every app's URL, which a control plane fills
 // in.
 func ManagedVars(fsys fs.FS, s Settings) []ManagedVar {
 	r := reader{fsys: fsys, root: "."}
@@ -165,9 +162,6 @@ func (r reader) jsManaged(deps map[string]bool, want map[string]bool) {
 		// homeport's proxy writes the visitor's address as the whole
 		// X-Forwarded-For (overwriting a visitor's own): one hop to trust
 		want["RSC_SIGNING_SECRET"], want["RSC_TRUST_FORWARDED"] = true, true
-	}
-	if r.rscKitPair() {
-		want["RSC_HOST_CALL_SECRET"] = true // not alone: with no backend, rsc-kit would call its own APP_URL
 	}
 	if deps["astro"] && r.astroServerOutput() {
 		want["ASTRO_KEY"] = true

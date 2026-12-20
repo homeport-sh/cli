@@ -33,7 +33,7 @@ import (
 //     checked, chosen as a JavaScript app's runtime is.
 //
 // homeportd runs the web through .homeport/wrap when the bundle has one:
-// homeport's supervisor (backend.go, the supervise package), which starts
+// homeport's supervisor (the supervise package), which starts
 // each command in .homeport/beside, then the web; starts one that exits
 // again; passes a stop to each; and exits as the web does. So the renderer
 // starts, sleeps, wakes and stops with the web, one beside each copy.
@@ -55,6 +55,11 @@ const SSRInertia = "inertia"
 
 // what homeportd runs the web through, when the bundle has it
 const wrapFile = ".homeport/wrap"
+
+// SuperviseFile is where the builder puts homeport's supervisor in a bundle
+// whose plan says Supervise: the CLI that made the plan, run as
+// `.homeport/supervise supervise`.
+const SuperviseFile = ".homeport/supervise"
 
 // A Laravel app's views are compiled by its release command, once a deploy:
 // homeportd runs it in the sandbox the release serves from, at the path it
@@ -411,4 +416,36 @@ func (r reader) laravelHealth() string {
 		return ""
 	}
 	return string(m[1])
+}
+
+// glibcBunSteps put the pinned glibc Bun at glibcBun, checked, and this
+// build's arch as Bun names it in $t: what a compile for the sandbox runs on
+// (the FrankenPHP image's Bun is musl's).
+func glibcBunSteps() []string {
+	return []string{
+		"case $(uname -m) in x86_64) a=x64 t=x64 ;; aarch64) a=aarch64 t=arm64 ;; *) echo \"homeport: no Bun for $(uname -m)\" >&2; exit 1 ;; esac",
+		"mkdir -p " + path.Dir(glibcBun),
+		"curl -fsSL https://registry.npmjs.org/@oven/bun-linux-$a/-/bun-linux-$a-" + BunVersion + ".tgz | tar -xzO package/bin/bun > " + glibcBun,
+		"chmod 755 " + glibcBun, checkSum(glibcBun, bunSum, "Bun"),
+	}
+}
+
+// glibcCompile is a bun build --compile command run again for this build's
+// arch on the glibc Bun (glibcBunSteps' $t), or the musl target it names,
+// which the sandbox can't run.
+func glibcCompile(cmd string) (again, musl string) {
+	if t := targetRe.FindString(cmd); strings.Contains(t, "musl") {
+		return "", strings.TrimLeft(t[len("--target"):], "= ")
+	}
+	return strings.Join(strings.Fields(targetRe.ReplaceAllString(cmd, "")), " ") +
+		" --target=bun-linux-$t --compile-executable-path=" + glibcBun, ""
+}
+
+// superviseWrap writes the bundle b's .homeport/wrap: the web run through
+// the supervisor, behind Laravel's config runner when the bundle has one
+// (homeport's FrankenPHP base writes it, configcache.go).
+func superviseWrap(b string) string {
+	write := func(args string) string { return "printf '%s\\n' '" + args + "' > " + b + "/" + wrapFile }
+	run := SuperviseFile + " supervise"
+	return "if [ -f " + b + "/" + startPHPF + " ]; then " + write(run+" ./bin php-cli "+startPHPF) + "; else " + write(run) + "; fi"
 }

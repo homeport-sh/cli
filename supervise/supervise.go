@@ -1,7 +1,6 @@
-// Package supervise runs what a bundle's web is, in the web's one sandbox
-// (design/backend-beside.md in homeport cloud): `homeport supervise`, which
-// the builder puts in the bundle as .homeport/supervise and its
-// .homeport/wrap runs. homeportd runs the web as
+// Package supervise runs what a bundle's web is, in the web's one sandbox:
+// `homeport supervise`, which the builder puts in the bundle as
+// .homeport/supervise and its .homeport/wrap runs. homeportd runs the web as
 //
 //	.homeport/supervise supervise [<runner>] ./bin <the web's args>
 //
@@ -9,26 +8,18 @@
 //
 //   - each line of .homeport/beside (Inertia's SSR renderer), a command
 //     started however often it exits: the web serves without it;
-//   - its args: the web, or with a renderer the backend, on BackendPort
-//     (PORT says so), waited for until it accepts a connection;
-//   - .homeport/renderer's line, when there is one: the web in front of the
-//     backend, on the app's $PORT, told the backend's address
-//     (RSC_BACKEND). A backend with paths (.homeport/backend-paths) the host
-//     sends to it must listen on the sandbox's address, not on loopback
-//     alone: checked before the renderer starts.
+//   - its args: the web.
 //
 // One that exits is started again, a second later, then longer, up to 30s;
-// one that ran a minute starts over at a second. The web, backend or
-// renderer exiting five times in a minute stops the rest, and the
-// supervisor exits 1, for the host to see the app fail. A stop (TERM, INT,
-// HUP) goes to each in the reverse order, one after another exits, and the
-// supervisor exits as the web did (the renderer, when there's one).
+// one that ran a minute starts over at a second. The web exiting five times
+// in a minute stops the rest, and the supervisor exits 1, for the host to
+// see the app fail. A stop (TERM, INT, HUP) goes to each in the reverse
+// order, one after another exits, and the supervisor exits as the web did.
 //
 // In a line, %heap% is a quarter of the app's memory (homeportd's
 // HOMEPORT_MEMORY_MB) in MB, at least 64, 128 when it isn't known, and
 // %heapbytes% the same in bytes; a word KEY=value before the command is its
-// environment. It reads nothing else: no config, no network but the
-// backend's port.
+// environment. It reads nothing else: no config, no network.
 package supervise
 
 import (
@@ -36,7 +27,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -47,20 +37,9 @@ import (
 	"time"
 )
 
-// What the bundle says runs, relative to its folder.
-const (
-	// BesideFile: what runs beside the web, a command a line
-	BesideFile = ".homeport/beside"
-	// RendererFile: the renderer in front of a backend, one line
-	RendererFile = ".homeport/renderer"
-	// BackendPathsFile: the paths the host sends to the backend, a path a
-	// line (none: the renderer's calls alone reach it)
-	BackendPathsFile = ".homeport/backend-paths"
-)
-
-// BackendPort is where a backend beside a renderer listens, in every app's
-// sandbox: rsc-kit's own default (RSC_BACKEND=http://127.0.0.1:8080).
-const BackendPort = 8080
+// BesideFile is what runs beside the web, a command a line, relative to the
+// bundle's folder.
+const BesideFile = ".homeport/beside"
 
 // What it waits, by default.
 const (
@@ -71,17 +50,12 @@ const (
 	maxExits = 5
 )
 
-// LoopbackOnly is what the supervisor says of a backend with paths that
-// listens on loopback alone.
-const LoopbackOnly = "the backend listens on 127.0.0.1 only, and it has backend paths: listen on :$PORT"
-
 // Run is `homeport supervise <args>`: how it ended, as an exit status.
 func Run(args []string, stderr io.Writer) int {
-	return run(args, stderr, options{port: BackendPort, backoff: baseBackoff, tick: 50 * time.Millisecond})
+	return run(args, stderr, options{backoff: baseBackoff, tick: 50 * time.Millisecond})
 }
 
 type options struct {
-	port    int           // the backend's
 	backoff time.Duration // the first wait before a start again
 	tick    time.Duration // how often it looks for what's due
 }
@@ -125,46 +99,18 @@ func run(args []string, stderr io.Writer, o options) int {
 	}
 	heap := heapMB(os.Getenv("HOMEPORT_MEMORY_MB"))
 	var procs []*proc
-	add := func(line string, beside bool, fixed ...string) *proc {
-		env, args := parse(line, heap)
-		if len(args) == 0 {
-			return nil
-		}
-		p := &proc{line: strings.Join(args, " "), args: args, env: environ(os.Environ(), env, fixed...), beside: beside}
-		procs = append(procs, p)
-		return p
-	}
 	lines, err := readLines(BesideFile)
 	if err != nil {
 		say("supervise: %v", err)
 		return 1
 	}
 	for _, l := range lines {
-		add(l, true)
-	}
-	renderer, err := readLines(RendererFile)
-	if err != nil {
-		say("supervise: %v", err)
-		return 1
-	}
-	backendPort := "PORT=" + strconv.Itoa(o.port)
-	var web, backend *proc
-	if len(renderer) == 0 {
-		web = &proc{line: strings.Join(args, " "), args: args, env: os.Environ()}
-		procs = append(procs, web)
-	} else {
-		backend = &proc{line: strings.Join(args, " "), args: args, env: environ(os.Environ(), nil, backendPort)}
-		procs = append(procs, backend)
-		if web = add(renderer[0], false, fmt.Sprintf("RSC_BACKEND=http://127.0.0.1:%d", o.port)); web == nil {
-			say("supervise: %s names no command", RendererFile)
-			return 1
+		if env, args := parse(l, heap); len(args) > 0 {
+			procs = append(procs, &proc{line: strings.Join(args, " "), args: args, env: environ(os.Environ(), env), beside: true})
 		}
 	}
-	paths, err := readLines(BackendPathsFile)
-	if err != nil {
-		say("supervise: %v", err)
-		return 1
-	}
+	web := &proc{line: strings.Join(args, " "), args: args, env: os.Environ()}
+	procs = append(procs, web)
 
 	signals := make(chan os.Signal, 4)
 	signal.Notify(signals, syscall.SIGTERM, syscall.SIGINT, syscall.SIGHUP)
@@ -234,12 +180,7 @@ func run(args []string, stderr io.Writer, o options) int {
 		p.next = now.Add(w)
 		say("%s exited (%s): starting it again in %s", p.line, how(p.status), w)
 	}
-	// in order, the renderer once its backend accepts
-	ready := backend == nil
 	for _, p := range procs {
-		if p == web && !ready {
-			break
-		}
 		if start(p); p.process == nil {
 			down(p, time.Now())
 		}
@@ -285,7 +226,7 @@ func run(args []string, stderr io.Writer, o options) int {
 				continue
 			}
 			for _, p := range procs {
-				if p.process != nil || now.Before(p.next) || p == web && !ready {
+				if p.process != nil || now.Before(p.next) {
 					continue
 				}
 				start(p)
@@ -297,23 +238,6 @@ func run(args []string, stderr io.Writer, o options) int {
 						}
 						break
 					}
-				}
-			}
-			if !ready && backend.process != nil && accepts(fmt.Sprintf("127.0.0.1:%d", o.port)) {
-				ready = true
-				if len(paths) > 0 {
-					if ip := outside(); ip != nil && !accepts(net.JoinHostPort(ip.String(), strconv.Itoa(o.port))) {
-						say("%s", LoopbackOnly)
-						failed, stopping = true, syscall.SIGTERM
-						if stop() {
-							return finish()
-						}
-						continue
-					}
-				}
-				start(web)
-				if web.process == nil {
-					down(web, now)
 				}
 			}
 		}
@@ -357,39 +281,6 @@ func how(status int) string {
 	return "status " + strconv.Itoa(status)
 }
 
-// accepts says whether something listens at addr.
-func accepts(addr string) bool {
-	c, err := net.DialTimeout("tcp", addr, 500*time.Millisecond)
-	if err != nil {
-		return false
-	}
-	c.Close()
-	return true
-}
-
-// outside is the sandbox's own address, which the host reaches it on: its
-// first that isn't loopback; nil when it has none.
-func outside() net.IP {
-	addrs, err := net.InterfaceAddrs()
-	if err != nil {
-		return nil
-	}
-	var v6 net.IP
-	for _, a := range addrs {
-		n, ok := a.(*net.IPNet)
-		if !ok || n.IP.IsLoopback() || n.IP.IsLinkLocalUnicast() || n.IP.IsMulticast() {
-			continue
-		}
-		if n.IP.To4() != nil {
-			return n.IP
-		}
-		if v6 == nil {
-			v6 = n.IP
-		}
-	}
-	return v6
-}
-
 // readLines is the file's lines that aren't blank, none when there's no file.
 func readLines(name string) ([]string, error) {
 	b, err := os.ReadFile(name)
@@ -430,10 +321,9 @@ func parse(line string, heap int) (env, args []string) {
 	return env, words
 }
 
-// environ is base, with line's over it and fixed's over both: each name
-// once, at its last.
-func environ(base, line []string, fixed ...string) []string {
-	all := append(append(append([]string{}, base...), line...), fixed...)
+// environ is base, with line's over it: each name once, at its last.
+func environ(base, line []string) []string {
+	all := append(append([]string{}, base...), line...)
 	last := map[string]int{}
 	for i, kv := range all {
 		k, _, _ := strings.Cut(kv, "=")

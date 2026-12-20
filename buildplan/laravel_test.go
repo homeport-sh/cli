@@ -398,8 +398,8 @@ func TestAFailedInstallIsntTakenForTheLaravelCaches(t *testing.T) {
 // A Laravel app is health-checked where it says its health route is - the
 // health: of bootstrap/app.php, /up in every new app - which answers once
 // the app boots, without a page's database queries or session. None said
-// leaves the default (/); beside rsc-kit the renderer answers paths not the
-// backend's, so it's left too; and homeport.yaml's health: wins.
+// leaves the default (/); @rsc-kit/core in its package.json changes nothing;
+// and homeport.yaml's health: wins.
 func TestLaravelIsHealthCheckedOnItsHealthRoute(t *testing.T) {
 	const app = "<?php\n\nreturn Application::configure(basePath: dirname(__DIR__))\n" +
 		"    ->withRouting(\n        web: __DIR__.'/../routes/web.php',\n        commands: __DIR__.'/../routes/console.php',\n        health: %s,\n    )\n    ->create();\n"
@@ -412,7 +412,7 @@ func TestLaravelIsHealthCheckedOnItsHealthRoute(t *testing.T) {
 		"none said":               {laravel(nil, "bootstrap/app.php", "<?php\n\nreturn Application::configure(basePath: dirname(__DIR__))->create();\n"), ""},
 		"no bootstrap/app.php":    {laravel(nil), ""},
 		"a path homeport refuses": {laravel(nil, "bootstrap/app.php", fmt.Sprintf(app, "'/up?x=1'")), ""},
-		"beside rsc-kit":          {laravel(nil, "bootstrap/app.php", fmt.Sprintf(app, "'/up'"), "package.json", `{"scripts":{"build":"vite build"},"dependencies":{"@rsc-kit/core":"0.35.0"}}`, "bun.lock", "{}"), ""},
+		"with rsc-kit":            {laravel(nil, "bootstrap/app.php", fmt.Sprintf(app, "'/up'"), "package.json", `{"scripts":{"build":"vite build"},"dependencies":{"@rsc-kit/core":"0.35.0"}}`, "bun.lock", "{}"), "/up"},
 		"homeport.yaml's wins":    {laravel(nil, "bootstrap/app.php", fmt.Sprintf(app, "'/up'"), "homeport.yaml", "health: /ready\n"), "/ready"},
 	} {
 		if got := detect(t, c.files, buildplan.Settings{}).Health; got != c.want {
@@ -421,5 +421,46 @@ func TestLaravelIsHealthCheckedOnItsHealthRoute(t *testing.T) {
 	}
 	if !slices.Contains(buildplan.Files(), "bootstrap/app.php") {
 		t.Error("a control plane doesn't fetch bootstrap/app.php")
+	}
+}
+
+// Inertia's SSR renderer runs beside the web through homeport's supervisor:
+// .homeport/beside, and no PHP of homeport's. The wrap names the supervisor
+// where the builder puts it.
+func TestInertiaSSRRunsThroughTheSupervisor(t *testing.T) {
+	p := detect(t, laravel([]string{inertia}, "package.json", `{"scripts":{"build":"vite build","build:ssr":"vite build && vite build --ssr"}}`,
+		"bun.lock", bunLock), buildplan.Settings{})
+	if p.SSR != buildplan.SSRInertia || !p.Supervise {
+		t.Fatalf("ssr: %+v", p)
+	}
+	if strings.Contains(p.Command, "beside.php") || !strings.Contains(p.Command, "> .homeport-bundle/.homeport/beside") ||
+		!strings.Contains(p.Command, "'.homeport/supervise supervise ./bin php-cli .homeport/start.php' > .homeport-bundle/.homeport/wrap") {
+		t.Errorf("command: %s", p.Command)
+	}
+	if buildplan.SuperviseFile != ".homeport/supervise" {
+		t.Errorf("SuperviseFile %q", buildplan.SuperviseFile)
+	}
+}
+
+// @rsc-kit/core in the package.json of a Laravel or Go app, built with Bun,
+// changes nothing: homeport runs no renderer beside another language's
+// app. Laravel is Laravel (its front end built by the build script, Inertia's
+// SSR as it would be), and Go is Go.
+func TestRSCKitInAnotherLanguagesAppIsJustADependency(t *testing.T) {
+	const rscKit = `{"type":"module","scripts":{"build":"vite build","compile:binary":"bun build --compile .output/server/compile.mjs --outfile dist/app"},` +
+		`"dependencies":{"@rsc-kit/core":"0.35.0","react":"19"}}`
+	p := detect(t, laravel(nil, "package.json", rscKit, "bun.lock", bunLock), buildplan.Settings{})
+	if p.Toolchain != "php" || p.Kind != buildplan.Bundle || p.Supervise || p.RSCKit || !strings.HasSuffix(p.Install, "bun install --frozen-lockfile && bun run build") ||
+		strings.Contains(p.Command, "rsc-kit") || strings.Contains(p.Command, "compile") {
+		t.Errorf("Laravel with rsc-kit: %+v", p)
+	}
+	p = detect(t, laravel([]string{inertia}, "package.json", strings.Replace(rscKit, `"build":"vite build"`, `"build":"vite build","build:ssr":"vite build --ssr"`, 1),
+		"bun.lock", bunLock), buildplan.Settings{})
+	if p.SSR != buildplan.SSRInertia || !p.Supervise {
+		t.Errorf("Inertia with rsc-kit: %+v", p)
+	}
+	p = detect(t, map[string]string{"go.mod": "module m\n\ngo 1.27\n", "main.go": "package main", "package.json": rscKit, "bun.lock": bunLock}, buildplan.Settings{})
+	if p.Toolchain != "go" || p.Framework != "Go" || p.Kind != buildplan.Binary || p.Supervise || p.RSCKit || strings.Contains(p.Command, "bun") {
+		t.Errorf("Go with rsc-kit: %+v", p)
 	}
 }
