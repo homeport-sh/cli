@@ -95,6 +95,7 @@ type fakeAPI struct {
 	queueBusy     bool                 // a drain is running: Drain now is refused
 	queueCalls    []string             // each Queue API call: method and what follows /queue
 	runs          []cloud.CommandRun   // a command run's reads, one a read (the last one stays); nil: none runs
+	runVia        []string             // each runs API call's Homeport-Via
 	runRefuse     *cloud.Error         // a run's start, when it's refused
 	runCalls      []string             // each runs API call: method, what follows /runs and the body's command
 	logPages      []cloud.Logs         // runtime logs, read by read (nil: one line, panic: boom)
@@ -481,6 +482,7 @@ func (f *fakeAPI) serveRuns(w http.ResponseWriter, r *http.Request) {
 		Command string `json:"command"`
 		Timeout int    `json:"timeout_seconds"`
 	}
+	f.runVia = append(f.runVia, r.Header.Get("Homeport-Via"))
 	if r.Method == "POST" {
 		_ = json.NewDecoder(r.Body).Decode(&in)
 		f.runCalls = append(f.runCalls, fmt.Sprintf("POST %s %d", in.Command, in.Timeout))
@@ -492,6 +494,8 @@ func (f *fakeAPI) serveRuns(w http.ResponseWriter, r *http.Request) {
 		f.write(w, f.runRefuse.Status, map[string]string{"error": f.runRefuse.Message})
 	case r.Method == "POST" && rest == "":
 		f.write(w, 201, cloud.CommandRun{ID: "cr1", Command: in.Command, Status: "running", TimeoutSeconds: 600})
+	case r.Method == "GET" && rest == "" && len(f.runs) > 0:
+		f.write(w, 200, map[string]any{"runs": []cloud.CommandRun{{ID: "cr1", Command: "artisan migrate", Status: f.runs[0].Status}}})
 	case r.Method == "GET" && rest == "/cr1" && len(f.runs) > 0:
 		read := f.runs[0]
 		if len(f.runs) > 1 {
