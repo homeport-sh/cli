@@ -98,6 +98,15 @@ func (a *app) usage() {
   homeport queue retry-failed
                       runs its retry here; --remote on homeport
                       each [--env <name>] [--team <slug> --app <name>]
+  homeport run -- <args to ./bin>
+                      runs a command once on homeport, in the live
+                      release with its variables and database (a fix,
+                      a migration, artisan or a script); prints what it
+                      says as it runs, and exits as it did. One at a
+                      time; never interactive. For the team's owner, or
+                      a team token that may commands:run
+                      [--timeout 10m] [--env <name>]
+                      [--team <slug> --app <name>]
   homeport token create --name <where>
                       a team API token for CI (HOMEPORT_TOKEN), printed
                       once: for one environment, every app permission there

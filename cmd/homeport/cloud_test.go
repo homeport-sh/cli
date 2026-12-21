@@ -94,6 +94,9 @@ type fakeAPI struct {
 	queue         *cloud.Queue         // an app's queue (nil: it has none)
 	queueBusy     bool                 // a drain is running: Drain now is refused
 	queueCalls    []string             // each Queue API call: method and what follows /queue
+	runs          []cloud.CommandRun   // a command run's reads, one a read (the last one stays); nil: none runs
+	runRefuse     *cloud.Error         // a run's start, when it's refused
+	runCalls      []string             // each runs API call: method, what follows /runs and the body's command
 	logPages      []cloud.Logs         // runtime logs, read by read (nil: one line, panic: boom)
 	logReads      []string             // each logs read: the app and the cursor it sent
 	logRefuse     *cloud.Error         // a logs read's answer, when it's refused
@@ -411,6 +414,8 @@ func (f *fakeAPI) serve(w http.ResponseWriter, r *http.Request) {
 		f.write(w, 200, names)
 	case strings.Contains(p, "/queue"):
 		f.serveQueue(w, r)
+	case strings.Contains(p, "/runs"):
+		f.serveRuns(w, r)
 	case strings.HasSuffix(p, "/logs"):
 		f.serveLogs(w, r)
 	case r.Method == "GET" && p == "/v1/cli/teams/"+team1+"/audit":
@@ -463,6 +468,36 @@ func (f *fakeAPI) serveQueue(w http.ResponseWriter, r *http.Request) {
 		f.write(w, 409, map[string]string{"error": "a drain is running: it works what's queued"})
 	case r.Method == "POST" && (rest == "/drain" || rest == "/retry-failed"):
 		f.write(w, 202, map[string]string{"id": "qd1", "status": "queued"})
+	default:
+		f.t.Errorf("unexpected %s %s", r.Method, r.URL.Path)
+		w.WriteHeader(404)
+	}
+}
+
+// serveRuns is an app's one-off commands: one started, then its reads.
+func (f *fakeAPI) serveRuns(w http.ResponseWriter, r *http.Request) {
+	_, rest, _ := strings.Cut(r.URL.Path, "/runs")
+	var in struct {
+		Command string `json:"command"`
+		Timeout int    `json:"timeout_seconds"`
+	}
+	if r.Method == "POST" {
+		_ = json.NewDecoder(r.Body).Decode(&in)
+		f.runCalls = append(f.runCalls, fmt.Sprintf("POST %s %d", in.Command, in.Timeout))
+	} else {
+		f.runCalls = append(f.runCalls, r.Method+" "+rest+"?"+r.URL.RawQuery)
+	}
+	switch {
+	case r.Method == "POST" && f.runRefuse != nil:
+		f.write(w, f.runRefuse.Status, map[string]string{"error": f.runRefuse.Message})
+	case r.Method == "POST" && rest == "":
+		f.write(w, 201, cloud.CommandRun{ID: "cr1", Command: in.Command, Status: "running", TimeoutSeconds: 600})
+	case r.Method == "GET" && rest == "/cr1" && len(f.runs) > 0:
+		read := f.runs[0]
+		if len(f.runs) > 1 {
+			f.runs = f.runs[1:]
+		}
+		f.write(w, 200, read)
 	default:
 		f.t.Errorf("unexpected %s %s", r.Method, r.URL.Path)
 		w.WriteHeader(404)
