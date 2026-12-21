@@ -102,6 +102,8 @@ func (a *app) run(args []string) int {
 		err = a.domains(ctx, rest)
 	case "queue":
 		err = a.queue(ctx, rest)
+	case "run":
+		err = a.runCommand(ctx, rest)
 	case "logs":
 		err = a.logs(ctx, rest)
 	case "audit":

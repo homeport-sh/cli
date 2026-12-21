@@ -40,6 +40,7 @@ homeport deploy     # upload the working tree, build it, follow it live
 | `homeport queue status` | how an environment's background jobs run (on demand, always on), what the last drain said is waiting and when the next delayed job is due, and its recent drains |
 | `homeport queue drain` | runs the app's drain here, with its `.env`, against your local database; `--remote` starts one on homeport now |
 | `homeport queue retry-failed` | runs the queue's retry here; `--remote` on homeport |
+| `homeport run -- <args to ./bin>` | runs a command once on homeport, in the environment's live release with its variables and database (a data fix, a migration, `artisan …`, a script); prints its output as it runs and exits with its exit code. One at a time, never interactive, `--timeout` 10s to 1h (10m by default). For the team's owner, or a team token with `commands:run` |
 | `homeport mcp` | an MCP server on stdio for your editor or agent |
 | `homeport build-plan` | what a hosted build runs for this repository (JSON) |
 | `homeport version` | this CLI's version |

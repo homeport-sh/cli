@@ -947,3 +947,45 @@ func (c *Client) RetryFailedQueue(ctx context.Context, team, app string) (*Queue
 	}
 	return &out, nil
 }
+
+// CommandRun is a one-off command's run (homeport run): Output is what it
+// said after the point asked for, Next the point to ask for next; Skipped,
+// some of that is gone (more came between asks than a run keeps).
+type CommandRun struct {
+	ID             string     `json:"id"`
+	Command        string     `json:"command"`
+	Status         string     `json:"status"` // running, succeeded, failed, timed_out, lost
+	Reason         string     `json:"reason"`
+	ExitCode       *int       `json:"exit_code"`
+	TimeoutSeconds int        `json:"timeout_seconds"`
+	StartedAt      time.Time  `json:"started_at"`
+	FinishedAt     *time.Time `json:"finished_at"`
+	DurationMS     *int64     `json:"duration_ms"`
+	Output         string     `json:"output"`
+	Next           int64      `json:"next"`
+	Skipped        bool       `json:"skipped"`
+}
+
+// RunCommand runs command - args to the app's ./bin - once in the
+// environment's live release, now; timeoutSec 0 is homeport's default.
+func (c *Client) RunCommand(ctx context.Context, team, app, command string, timeoutSec int) (*CommandRun, error) {
+	in := map[string]any{"command": command}
+	if timeoutSec > 0 {
+		in["timeout_seconds"] = timeoutSec
+	}
+	var out CommandRun
+	if err := c.call(ctx, "POST", appPath(team, app)+"/runs", in, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// CommandRunAfter is a run, with what it said after after bytes.
+func (c *Client) CommandRunAfter(ctx context.Context, team, app, run string, after int64) (*CommandRun, error) {
+	var out CommandRun
+	path := appPath(team, app) + "/runs/" + url.PathEscape(run) + "?after=" + strconv.FormatInt(after, 10)
+	if err := c.call(ctx, "GET", path, nil, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
