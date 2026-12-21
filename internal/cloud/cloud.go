@@ -41,6 +41,9 @@ type Client struct {
 	Base      string
 	Token     string
 	UserAgent string
+	// Via is how its calls are made when not the CLI's own: "mcp", an
+	// agent's through homeport mcp, which homeport then records
+	Via string
 	// Timeout is a call's longest (0: 30s); queueing a deploy, which waits
 	// for its upload to be checked, gets DeployTimeout
 	Timeout time.Duration
@@ -112,6 +115,9 @@ func (c *Client) send(ctx context.Context, hc *http.Client, method, path string,
 	}
 	if c.Token != "" {
 		req.Header.Set("Authorization", "Bearer "+c.Token)
+	}
+	if c.Via != "" {
+		req.Header.Set("Homeport-Via", c.Via)
 	}
 	res, err := hc.Do(req)
 	if err != nil {
@@ -978,6 +984,17 @@ func (c *Client) RunCommand(ctx context.Context, team, app, command string, time
 		return nil, err
 	}
 	return &out, nil
+}
+
+// CommandRuns is the app's newest runs, without their output.
+func (c *Client) CommandRuns(ctx context.Context, team, app string) ([]CommandRun, error) {
+	var out struct {
+		Runs []CommandRun `json:"runs"`
+	}
+	if err := c.call(ctx, "GET", appPath(team, app)+"/runs", nil, &out); err != nil {
+		return nil, err
+	}
+	return out.Runs, nil
 }
 
 // CommandRunAfter is a run, with what it said after after bytes.

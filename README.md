@@ -257,6 +257,8 @@ Cursor (`~/.cursor/mcp.json`, or `.cursor/mcp.json` in a project):
 | `list_domains`, `get_domain` | an app's platform domains, their status and DNS records (reads) |
 | `queue_status` | an environment's queue: how it runs, what's waiting, its recent drains (reads) |
 | `add_domain` | adds a platform domain to an app (**changes it**) |
+| `run_command` | runs a command once in an environment's live release, like `homeport run`; waits up to 50 seconds, then answers where to read on (**changes it**) |
+| `command_status` | a run's status and what it printed, or an app's recent runs (reads) |
 
 An agent can be talked into things by what it reads, such as a log line or
 a file. So **a change is never the agent's to approve: you are asked**,
@@ -270,6 +272,8 @@ No tool takes a folder: `deploy` deploys the one `homeport mcp` runs in. No
 tool returns a variable's value or a secret, and none deletes: apps,
 databases and domains are deleted from the dashboard. `homeport mcp` makes
 at most 20 changes a minute.
+What an agent runs, homeport records as yours **via MCP**, on the
+Commands tab and in the activity log.
 
 ## `build-plan`
 

@@ -26,6 +26,9 @@ func TestRunFollowsACommandAndExitsAsItDid(t *testing.T) {
 	if got := strings.Join(f.runCalls, "|"); got != "POST artisan secrets:restore-legacy 0|GET /cr1?after=0|GET /cr1?after=10|GET /cr1?after=10" {
 		t.Errorf("calls %s", got)
 	}
+	if f.runVia[0] != "" {
+		t.Errorf("homeport run said it was MCP's: %q", f.runVia)
+	}
 	if len(h.slept) != 2 || h.slept[0] != runEvery {
 		t.Errorf("slept %v", h.slept)
 	}

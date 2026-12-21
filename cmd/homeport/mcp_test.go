@@ -64,8 +64,8 @@ func callTool(t *testing.T, cs *mcp.ClientSession, name string, args map[string]
 }
 
 var (
-	readTools  = []string{"list_apps", "deploy_status", "runtime_logs", "list_variables", "get_database", "usage", "list_domains", "get_domain", "queue_status"}
-	writeTools = []string{"deploy", "create_app", "set_variables", "unset_variables", "create_database", "attach_database", "detach_database", "add_domain"}
+	readTools  = []string{"list_apps", "deploy_status", "runtime_logs", "list_variables", "get_database", "usage", "list_domains", "get_domain", "queue_status", "command_status"}
+	writeTools = []string{"deploy", "create_app", "set_variables", "unset_variables", "create_database", "attach_database", "detach_database", "add_domain", "run_command"}
 )
 
 func TestTheMCPToolsSayWhatTheyChange(t *testing.T) {
@@ -470,5 +470,66 @@ func TestMCPQueueStatus(t *testing.T) {
 	}
 	if got := strings.Join(f.queueCalls, "|"); got != "GET " {
 		t.Errorf("calls %s", got)
+	}
+}
+
+// run_command runs args to ./bin in the live release, asked first, and
+// answers how it went - or, still going after a while, where to read on.
+func TestMCPRunsACommand(t *testing.T) {
+	f := newFakeAPI(t)
+	h := newHarness(t, f)
+	h.login(t)
+	no := &person{}
+	cs := mcpSession(t, h, no)
+	if text, isErr := callTool(t, cs, "run_command", with(map[string]any{"args": "artisan migrate --force"})); !isErr || !strings.Contains(text, "declined") || len(f.runCalls) != 0 {
+		t.Fatalf("declined: %v %s %v", isErr, text, f.runCalls)
+	}
+	if len(no.asked) != 1 || !strings.Contains(no.asked[0], `"artisan migrate --force"`) || !strings.Contains(no.asked[0], "alice/blog (production)") || !strings.Contains(no.asked[0], "database") {
+		t.Fatalf("asked %q", no.asked)
+	}
+
+	yes := &person{approve: true}
+	cs = mcpSession(t, h, yes)
+	f.runs = []cloud.CommandRun{
+		{ID: "cr1", Status: "running", Output: "migrating\n", Next: 10},
+		{ID: "cr1", Status: "succeeded", Output: "done\n", Next: 15, ExitCode: ptr(0), DurationMS: ptr(int64(3200))},
+	}
+	text, isErr := callTool(t, cs, "run_command", with(map[string]any{"args": "artisan migrate --force", "timeout_seconds": 120}))
+	if isErr || !strings.Contains(text, `"status": "succeeded"`) || !strings.Contains(text, `"exit_code": 0`) || !strings.Contains(text, `migrating\ndone\n`) {
+		t.Fatalf("ran: %v %s", isErr, text)
+	}
+	if f.runCalls[0] != "POST artisan migrate --force 120" {
+		t.Errorf("calls %v", f.runCalls)
+	}
+	// the run says it was an agent's
+	for _, v := range f.runVia {
+		if v != "mcp" {
+			t.Fatalf("via %q", f.runVia)
+		}
+	}
+
+	// a failure is the command's: its exit code, an error
+	f.runCalls, f.runs = nil, []cloud.CommandRun{{ID: "cr1", Status: "failed", Output: "no such table\n", Next: 14, ExitCode: ptr(3)}}
+	if text, isErr := callTool(t, cs, "run_command", with(map[string]any{"args": "artisan migrate"})); !isErr || !strings.Contains(text, `"exit_code": 3`) || !strings.Contains(text, "no such table") {
+		t.Fatalf("failed: %v %s", isErr, text)
+	}
+
+	// still going after the wait: the run, and where to read on
+	f.runCalls, f.runs = nil, []cloud.CommandRun{{ID: "cr1", Status: "running", Output: "step 1\n", Next: 7}}
+	text, isErr = callTool(t, cs, "run_command", with(map[string]any{"args": "artisan import"}))
+	if isErr || !strings.Contains(text, `"status": "running"`) || !strings.Contains(text, `"run": "cr1"`) || !strings.Contains(text, `"next": 7`) || !strings.Contains(text, "command_status") {
+		t.Fatalf("still going: %v %s", isErr, text)
+	}
+	if reads := len(f.runCalls) - 1; reads < 2 || reads > int(mcpRunWait/runEvery)+1 {
+		t.Errorf("read %d times", reads)
+	}
+	f.runCalls = nil
+	if text, isErr := callTool(t, cs, "command_status", with(map[string]any{"run": "cr1", "after": 7})); isErr || !strings.Contains(text, `"status": "running"`) || f.runCalls[0] != "GET /cr1?after=7" {
+		t.Fatalf("status: %v %s %v", isErr, text, f.runCalls)
+	}
+	// no run named: the recent ones
+	f.runCalls = nil
+	if text, isErr := callTool(t, cs, "command_status", blog); isErr || !strings.Contains(text, "artisan migrate") || f.runCalls[0] != "GET ?" {
+		t.Fatalf("list: %v %s %v", isErr, text, f.runCalls)
 	}
 }

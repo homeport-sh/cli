@@ -58,6 +58,9 @@ type app struct {
 	// mcpAllowChanges: `homeport mcp --allow-changes` - tools may change
 	// things without asking, for an editor that can't ask
 	mcpAllowChanges bool
+	// via is how its API calls are made when not the CLI's own: "mcp"
+	// under homeport mcp (cloud.Client.Via)
+	via string
 
 	lines *bufio.Reader
 }
@@ -208,7 +211,7 @@ func (a *app) client() (*cloud.Client, error) {
 		if err != nil {
 			return nil, err
 		}
-		return &cloud.Client{Base: base, Token: tok, UserAgent: userAgent()}, nil
+		return &cloud.Client{Base: base, Token: tok, UserAgent: userAgent(), Via: a.via}, nil
 	}
 	c, err := config.LoadCredentials()
 	if err != nil {
@@ -220,7 +223,7 @@ func (a *app) client() (*cloud.Client, error) {
 	if err := checkBase(c.API); err != nil {
 		return nil, err
 	}
-	return &cloud.Client{Base: c.API, Token: c.Token, UserAgent: userAgent()}, nil
+	return &cloud.Client{Base: c.API, Token: c.Token, UserAgent: userAgent(), Via: a.via}, nil
 }
 
 // line reads one answer from the person.
