@@ -69,7 +69,7 @@ func checkArgs(what, v string) error {
 }
 
 // CheckProcesses says whether processes are ones the sandbox can run beside
-// the web: at most MaxProcesses, each named once (never web or release) and
+// the web: at most MaxProcesses, each named once (never web, release or job: a cron run's) and
 // args to the app's bin, which may name $PORT and $HOST as a start command
 // may (homeportd gives each process a port of its own: Reverb's listens on
 // it), with its memory and CPU, if any, in their shapes.
@@ -80,8 +80,8 @@ func CheckProcesses(procs []Process) error {
 	seen := map[string]bool{}
 	for _, p := range procs {
 		switch {
-		case !procNameRe.MatchString(p.Name) || p.Name == "web" || p.Name == "release":
-			return fmt.Errorf("process name %q: lowercase letters and digits, starting with a letter, max 15, not web or release", p.Name)
+		case !procNameRe.MatchString(p.Name) || p.Name == "web" || p.Name == "release" || p.Name == "job":
+			return fmt.Errorf("process name %q: lowercase letters and digits, starting with a letter, max 15, not web, release or job", p.Name)
 		case seen[p.Name]:
 			return fmt.Errorf("process %q is there twice", p.Name)
 		case p.Run == "":
