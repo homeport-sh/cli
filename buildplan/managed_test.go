@@ -61,7 +61,7 @@ func TestTheVariablesAFrameworkNeedsHomeportToSet(t *testing.T) {
 			"package-lock.json", `{"packages":{"node_modules/@vitejs/plugin-rsc-helper":{}}}`), buildplan.Settings{}, []string{"APP_URL"}},
 		"a Go app": {map[string]string{"go.mod": "module x\n\ngo 1.27\n"}, buildplan.Settings{}, []string{"APP_URL"}},
 		"Laravel with rsc-kit in package.json": {laravel(nil, "package.json", `{"dependencies":{"@rsc-kit/core":"0.35.0"}}`, "bun.lock", "{}"),
-			buildplan.Settings{}, []string{"APP_URL", "LOG_CHANNEL", "RSC_SIGNING_SECRET", "RSC_TRUST_FORWARDED"}},
+			buildplan.Settings{}, []string{"APP_URL", "LOG_CHANNEL"}},
 		"Laravel":           {laravel(nil), buildplan.Settings{}, []string{"APP_URL", "LOG_CHANNEL"}},
 		"Laravel with Vite": {laravel(nil, "package.json", `{"devDependencies":{"vite":"7","laravel-vite-plugin":"2"}}`), buildplan.Settings{}, []string{"APP_URL", "LOG_CHANNEL"}},
 		"Laravel in a folder": {map[string]string{"api/composer.json": `{"require":{"laravel/framework":"^12.0"}}`, "api/composer.lock": "{}"},
@@ -70,7 +70,7 @@ func TestTheVariablesAFrameworkNeedsHomeportToSet(t *testing.T) {
 			buildplan.Settings{}, []string{"APP_URL"}},
 		"plain PHP": {map[string]string{"index.php": "<?php echo 1;"}, buildplan.Settings{}, []string{"APP_URL"}},
 		"Go with rsc-kit in package.json": {map[string]string{"go.mod": "module x\n\ngo 1.27\n", "package.json": `{"dependencies":{"@rsc-kit/core":"0.35.0"}}`, "bun.lock": "{}"},
-			buildplan.Settings{}, []string{"APP_URL", "RSC_SIGNING_SECRET", "RSC_TRUST_FORWARDED"}},
+			buildplan.Settings{}, []string{"APP_URL"}},
 		"Next.js in a folder": {map[string]string{"apps/web/package.json": next, "apps/web/package-lock.json": npmLock},
 			buildplan.Settings{Root: "apps/web"}, []string{"APP_URL", "NEXT_DEPLOYMENT_ID", "NEXT_SERVER_ACTIONS_ENCRYPTION_KEY"}},
 		"plugin-rsc in a workspace's lockfile": {map[string]string{

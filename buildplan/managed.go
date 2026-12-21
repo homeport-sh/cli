@@ -126,14 +126,20 @@ func ManagedVars(fsys fs.FS, s Settings) []ManagedVar {
 	// every app has its address, whatever it runs (an internal app has none:
 	// the control plane sets nothing then)
 	want := map[string]bool{"APP_URL": true}
+	// what the plan says it runs, so the two never disagree; a repository
+	// detection can't read is taken as JavaScript, as before
+	p, err := Detect(fsys, s)
 	if r.requires("laravel/framework") {
 		want["LOG_CHANNEL"] = true
-		// served through Octane as the plan decides, so the two never disagree
-		if p, err := Detect(fsys, s); err == nil && p.Octane {
+		// served through Octane as the plan decides
+		if err == nil && p.Octane {
 			want["OCTANE_SERVER"] = true
 		}
 	}
-	if deps := r.deps(); deps != nil {
+	// a JavaScript framework's keys only for an app that runs JavaScript:
+	// a Laravel or Go app's package.json builds its assets, and nothing of it
+	// runs beside the app (homeport runs no backend beside a renderer)
+	if deps := r.deps(); deps != nil && (err != nil || !otherRuntime(p.Toolchain)) {
 		r.jsManaged(deps, want)
 	}
 	var out []ManagedVar
@@ -143,6 +149,15 @@ func ManagedVars(fsys fs.FS, s Settings) []ManagedVar {
 		}
 	}
 	return out
+}
+
+// otherRuntime: a toolchain whose app runs no JavaScript of its own.
+func otherRuntime(toolchain string) bool {
+	switch toolchain {
+	case "go", "php", "python", "rust":
+		return true
+	}
+	return false
 }
 
 // jsManaged adds to want what a JavaScript app's deps and lockfile ask for.
