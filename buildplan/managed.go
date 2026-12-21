@@ -33,15 +33,21 @@ const (
 	// added where the app has none of its own, and changed with the
 	// address while the value is still the one homeport set.
 	MakeURL = "url"
+	// MakeReference: Value, a reference to another of the app's variables
+	// (${{NAME}}), added where the app has none of its own and kept: it's
+	// that variable's value wherever it's delivered. A control plane adds it
+	// only where the app has what it names (an internal app has no APP_URL).
+	MakeReference = "reference"
 )
 
 // ManagedVar is one variable homeport sets for an app.
 type ManagedVar struct {
 	Name string
-	// Make is how its value is made: MakeKey, MakeRelease, MakeValue or
-	// MakeURL.
+	// Make is how its value is made: MakeKey, MakeRelease, MakeValue,
+	// MakeURL or MakeReference.
 	Make string
-	// Value is MakeValue's value ("" for the others).
+	// Value is MakeValue's value, or MakeReference's reference ("" for the
+	// others).
 	Value string
 	// Available is who sees it.
 	Available envfile.Availability
@@ -64,6 +70,10 @@ var managed = []ManagedVar{
 		Why: "The address the app's links, redirects and emails use: the environment's primary domain, or its homeport.run address when it has none"},
 	{Name: "ASTRO_KEY", Make: MakeKey, Available: envfile.BuildOnly,
 		Why: "Astro server islands: the same key on every build keeps pages cached from one build working with the next"},
+	{Name: "BETTER_AUTH_SECRET", Make: MakeKey, Available: envfile.Build,
+		Why: "Better Auth: signs and encrypts sessions, the same on every copy of the app, so sign-ins last across deploys and failovers"},
+	{Name: "BETTER_AUTH_URL", Make: MakeReference, Value: "${{APP_URL}}", Available: envfile.Runtime,
+		Why: "Better Auth: the address its sign-in links and callbacks use, and the origin it trusts - the app's own APP_URL"},
 	{Name: "LOG_CHANNEL", Make: MakeValue, Value: "stderr", Available: envfile.Runtime,
 		Why: "Laravel: logs to the app's own output, so homeport's logs show them (a log file in a copy is lost with it)"},
 	{Name: "NEXT_DEPLOYMENT_ID", Make: MakeRelease, Available: envfile.BuildOnly, Fixed: true,
@@ -177,6 +187,9 @@ func (r reader) jsManaged(deps map[string]bool, want map[string]bool) {
 		// homeport's proxy writes the visitor's address as the whole
 		// X-Forwarded-For (overwriting a visitor's own): one hop to trust
 		want["RSC_SIGNING_SECRET"], want["RSC_TRUST_FORWARDED"] = true, true
+	}
+	if deps["better-auth"] {
+		want["BETTER_AUTH_SECRET"], want["BETTER_AUTH_URL"] = true, true
 	}
 	if deps["astro"] && r.astroServerOutput() {
 		want["ASTRO_KEY"] = true
