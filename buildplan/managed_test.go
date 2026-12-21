@@ -57,6 +57,9 @@ func TestTheVariablesAFrameworkNeedsHomeportToSet(t *testing.T) {
 		"Astro, static": {js(`{"dependencies":{"astro":"7.4.0"}}`, "astro.config.mjs", "export default defineConfig({})"),
 			buildplan.Settings{}, []string{"APP_URL"}},
 		"a plain Vite app": {js(`{"dependencies":{"react":"19"},"devDependencies":{"vite":"8"}}`), buildplan.Settings{}, []string{"APP_URL"}},
+		"Better Auth": {js(next[:len(next)-2] + `,"better-auth":"1.4.7"}}`), buildplan.Settings{},
+			[]string{"APP_URL", "BETTER_AUTH_SECRET", "BETTER_AUTH_URL", "NEXT_DEPLOYMENT_ID", "NEXT_SERVER_ACTIONS_ENCRYPTION_KEY"}},
+		"Better Auth's client alone isn't it": {js(`{"dependencies":{"react":"19","@better-auth/expo":"1"}}`), buildplan.Settings{}, []string{"APP_URL"}},
 		"a lockfile that only mentions it": {js(`{"dependencies":{"react":"19"}}`,
 			"package-lock.json", `{"packages":{"node_modules/@vitejs/plugin-rsc-helper":{}}}`), buildplan.Settings{}, []string{"APP_URL"}},
 		"a Go app": {map[string]string{"go.mod": "module x\n\ngo 1.27\n"}, buildplan.Settings{}, []string{"APP_URL"}},
@@ -89,7 +92,7 @@ func TestTheVariablesAFrameworkNeedsHomeportToSet(t *testing.T) {
 // Each says how it's made, who sees it, whether its availability is fixed,
 // and why, in a line the dashboard shows.
 func TestHowEachManagedVariableIsMade(t *testing.T) {
-	files := js(`{"dependencies":{"next":"16","@rsc-kit/core":"0.30","astro":"7","@astrojs/node":"11"}}`,
+	files := js(`{"dependencies":{"next":"16","@rsc-kit/core":"0.30","astro":"7","@astrojs/node":"11","better-auth":"1"}}`,
 		"package-lock.json", `{"packages":{"node_modules/@vitejs/plugin-rsc":{}}}`,
 		"astro.config.mjs", "export default defineConfig({ output: 'server' })")
 	got := map[string]buildplan.ManagedVar{}
@@ -111,6 +114,8 @@ func TestHowEachManagedVariableIsMade(t *testing.T) {
 		"RSC_SIGNING_SECRET":                 {buildplan.MakeKey, envfile.Runtime, false, "RSC_SIGNING_SECRET_PREVIOUS"},
 		"ASTRO_KEY":                          {buildplan.MakeKey, envfile.BuildOnly, false, ""},
 		"RSC_TRUST_FORWARDED":                {buildplan.MakeValue, envfile.Runtime, false, ""},
+		"BETTER_AUTH_SECRET":                 {buildplan.MakeKey, envfile.Build, false, ""},
+		"BETTER_AUTH_URL":                    {buildplan.MakeReference, envfile.Runtime, false, ""},
 	} {
 		m, ok := got[name]
 		if !ok {
@@ -126,6 +131,11 @@ func TestHowEachManagedVariableIsMade(t *testing.T) {
 	// requestClientIp() is the visitor's when it trusts that one hop
 	if v := got["RSC_TRUST_FORWARDED"].Value; v != "1" {
 		t.Errorf("RSC_TRUST_FORWARDED = %q, want 1", v)
+	}
+	// Better Auth's address is the app's own: a reference, so it's whatever
+	// APP_URL is - homeport's, or the person's
+	if v := got["BETTER_AUTH_URL"].Value; v != "${{APP_URL}}" {
+		t.Errorf("BETTER_AUTH_URL = %q, want ${{APP_URL}}", v)
 	}
 	if !strings.Contains(got["RSC_ACTION_ENCRYPTION_KEY"].Why, `defineEncryptionKey: "process.env.RSC_ACTION_ENCRYPTION_KEY"`) {
 		t.Errorf("plugin-rsc's key doesn't say how to wire it: %q", got["RSC_ACTION_ENCRYPTION_KEY"].Why)
@@ -149,7 +159,7 @@ func TestAManagedNameIsKnownWithoutTheApp(t *testing.T) {
 		}
 	}
 	names := buildplan.ManagedNames()
-	if !slices.IsSorted(names) || len(names) != 9 {
+	if !slices.IsSorted(names) || len(names) != 11 {
 		t.Errorf("ManagedNames = %v", names)
 	}
 	// homeport's keys are build variables: a build may take every one
@@ -179,9 +189,10 @@ func TestLaravelsDefaultsAreValues(t *testing.T) {
 			t.Errorf("%s: %+v, want the value %q at runtime, not fixed", name, m, value)
 		}
 	}
-	// a key, a release or a URL has no value of its own
+	// a key, a release or a URL has no value of its own; a value or a
+	// reference has
 	for _, n := range buildplan.ManagedNames() {
-		if m, _ := buildplan.Managed(n); (m.Make == buildplan.MakeValue) != (m.Value != "") {
+		if m, _ := buildplan.Managed(n); (m.Make == buildplan.MakeValue || m.Make == buildplan.MakeReference) != (m.Value != "") {
 			t.Errorf("%s: make %q, value %q", n, m.Make, m.Value)
 		}
 	}
