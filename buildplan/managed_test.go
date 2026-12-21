@@ -200,8 +200,9 @@ func TestLaravelsDefaultsAreValues(t *testing.T) {
 
 // Every app's APP_URL is its environment's address, which only the control
 // plane knows (its primary domain, or its homeport.run name): declared
-// here with no value, seen at runtime alone (never by a build, so a domain
-// change never needs one), and the person may set another. Whatever the
+// here with no value, seen by the build and at runtime (a page prerendered
+// at build names its full address: share cards), and the person may set
+// another. Whatever the
 // app is: Laravel, any framework, none, a static site.
 func TestEveryAppsURLIsTheControlPlanes(t *testing.T) {
 	for name, files := range map[string]map[string]string{
@@ -220,8 +221,8 @@ func TestEveryAppsURLIsTheControlPlanes(t *testing.T) {
 			t.Errorf("%s: no APP_URL", name)
 			continue
 		}
-		if got.Make != buildplan.MakeURL || got.Value != "" || got.Available != envfile.Runtime || got.Fixed || got.Previous != "" || got.Why == "" {
-			t.Errorf("%s: APP_URL: %+v, want made from the URL at runtime, not fixed", name, *got)
+		if got.Make != buildplan.MakeURL || got.Value != "" || got.Available != envfile.Build || got.Fixed || got.Previous != "" || got.Why == "" {
+			t.Errorf("%s: APP_URL: %+v, want made from the URL for the build and at runtime (a page prerendered at build names its full address), not fixed", name, *got)
 		}
 		if strings.HasPrefix(got.Why, "Laravel") {
 			t.Errorf("%s: APP_URL says %q: it is every app's", name, got.Why)

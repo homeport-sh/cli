@@ -66,7 +66,7 @@ type ManagedVar struct {
 func (m ManagedVar) Secret() bool { return m.Make == MakeKey }
 
 var managed = []ManagedVar{
-	{Name: "APP_URL", Make: MakeURL, Available: envfile.Runtime,
+	{Name: "APP_URL", Make: MakeURL, Available: envfile.Build,
 		Why: "The address the app's links, redirects and emails use: the environment's primary domain, or its homeport.run address when it has none"},
 	{Name: "ASTRO_KEY", Make: MakeKey, Available: envfile.BuildOnly,
 		Why: "Astro server islands: the same key on every build keeps pages cached from one build working with the next"},
