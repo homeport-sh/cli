@@ -282,3 +282,60 @@ func TestOctaneIsToldItRunsOnFrankenPHP(t *testing.T) {
 		}
 	}
 }
+
+// A static site runs no server, so nothing homeport makes for one is set on
+// it, whatever its framework: no action key, signing secret, deployment ID
+// or Better Auth secret. Its address stays: its build writes full links.
+func TestAStaticSiteGetsOnlyItsURL(t *testing.T) {
+	const rsc = `{"scripts":{"build":"vite build"},"dependencies":{"@rsc-kit/core":"0.69.0"},"devDependencies":{"@vitejs/plugin-rsc":"0.5.41","vite":"8"}}`
+	const rscLock = `{"packages":{"@vitejs/plugin-rsc":["@vitejs/plugin-rsc@0.5.41"]}}`
+	const next = `{"scripts":{"build":"next build"},"dependencies":{"next":"16.4.2","react":"19","better-auth":"1.4.7"}}`
+	const start = `{"scripts":{"build":"vite build"},"dependencies":{"@tanstack/react-start":"1.169.3","@vitejs/plugin-rsc":"0.5.38"},"devDependencies":{"vite":"8"}}`
+	const startLock = `{"packages":{"node_modules/@vitejs/plugin-rsc":{}}}`
+	const kit = `{"scripts":{"build":"vite build"},"dependencies":{"better-auth":"1.4.7"},"devDependencies":{"@sveltejs/kit":"2","@sveltejs/adapter-static":"3","vite":"8"}}`
+	rscVars := []string{"APP_URL", "RSC_ACTION_ENCRYPTION_KEY", "RSC_SIGNING_SECRET", "RSC_TRUST_FORWARDED"}
+	only := []string{"APP_URL"}
+	for name, c := range map[string]struct {
+		files map[string]string
+		s     buildplan.Settings
+		want  []string
+	}{
+		"rsc-kit, export": {js(rsc, "bun.lock", rscLock, "vite.config.ts", `export default defineConfig({ plugins: [rscKit({ sourceDir: 'src', output: "export" }), react()] })`), buildplan.Settings{}, only},
+		"rsc-kit, export, in a workspace": {map[string]string{
+			"package.json": `{"workspaces":["apps/*"]}`, "bun.lock": rscLock,
+			"apps/web/package.json":   rsc,
+			"apps/web/vite.config.ts": `export default { plugins: [rscKit({ output: 'export' })] }`,
+		}, buildplan.Settings{Root: "apps/web"}, only},
+		"rsc-kit, server":               {js(rsc, "bun.lock", rscLock, "vite.config.ts", `export default { plugins: [nitro({ preset: 'bun' }), rscKit()] }`), buildplan.Settings{}, rscVars},
+		"rsc-kit, export commented out": {js(rsc, "bun.lock", rscLock, "vite.config.ts", "export default { plugins: [rscKit({\n  // output: 'export'\n})] }"), buildplan.Settings{}, rscVars},
+		"rsc-kit, another plugin's output": {js(rsc, "bun.lock", rscLock, "vite.config.ts", `export default { plugins: [rscKit(), other({ output: 'export' })] }`),
+			buildplan.Settings{}, rscVars},
+		"Next.js, export": {js(next, "next.config.ts", `export default { output: "export" }`), buildplan.Settings{}, only},
+		"TanStack Start, its pages served as files": {js(start, "package-lock.json", startLock, "homeport.yaml", "static: dist/client\n"),
+			buildplan.Settings{}, only},
+		"TanStack Start, set to static": {js(start, "package-lock.json", startLock), buildplan.Settings{Kind: buildplan.Static, Output: "dist/client"}, only},
+		"SvelteKit, adapter-static":     {js(kit, "svelte.config.js", `import adapter from '@sveltejs/adapter-static'; export default { kit: { adapter: adapter() } }`), buildplan.Settings{}, only},
+		"Astro, static, Better Auth":    {js(`{"scripts":{"build":"astro build"},"dependencies":{"astro":"7.4.0","better-auth":"1.4.7"}}`, "astro.config.mjs", "export default defineConfig({})"), buildplan.Settings{}, only},
+	} {
+		if got := managedNames(t, c.files, c.s); fmt.Sprint(got) != fmt.Sprint(c.want) {
+			t.Errorf("%s: %v, want %v", name, got, c.want)
+		}
+	}
+}
+
+// Set to a static site in the build settings, a framework whose build has no
+// server to start is built, not refused for the server it lacks.
+func TestASettingSaysItsAStaticSite(t *testing.T) {
+	for name, files := range map[string]map[string]string{
+		"TanStack Start without Nitro": js(`{"scripts":{"build":"vite build"},"dependencies":{"@tanstack/react-start":"1.169.3"},"devDependencies":{"vite":"8"}}`, "package-lock.json", "{}"),
+		"SvelteKit, adapter-auto":      js(`{"scripts":{"build":"vite build"},"devDependencies":{"@sveltejs/kit":"2","@sveltejs/adapter-auto":"6","vite":"8"}}`, "package-lock.json", "{}"),
+	} {
+		p, err := buildplan.Detect(repo(files), buildplan.Settings{Kind: buildplan.Static, Output: "dist/client"})
+		if err != nil || p.Kind != buildplan.Static || p.Artifact != "dist/client" || p.Run != "" || !strings.Contains(p.Command, "npm run build") {
+			t.Errorf("%s: %+v %v", name, p, err)
+		}
+		if _, err := buildplan.Detect(repo(files), buildplan.Settings{}); err == nil {
+			t.Errorf("%s: detected as a server with nothing to start", name)
+		}
+	}
+}

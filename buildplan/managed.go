@@ -116,6 +116,11 @@ func ManagedNames() []string {
 // "@vitejs/plugin-rsc@^0.5.38": (Yarn); not another package it begins.
 var pluginRSC = regexp.MustCompile(`@vitejs/plugin-rsc(?:["'@:\s]|$)`)
 
+var (
+	rscKitCallRe = regexp.MustCompile(`\brscKit\s*\(`)
+	rscExportRe  = regexp.MustCompile("\\boutput\\s*:\\s*['\"`]export['\"`]")
+)
+
 // maxLockfile is the most of a lockfile read to find a package: far more
 // than detection's 1 MiB, since a large app's lockfile is several.
 const maxLockfile = 64 << 20
@@ -125,7 +130,7 @@ const maxLockfile = 64 << 20
 // its lockfile (its workspace's, for a member), so a framework that depends
 // on @vitejs/plugin-rsc counts too; Laravel's from its composer.json (its
 // log channel, and its Octane server when it's served through Octane); and every app's URL, which a control plane fills
-// in.
+// in. A static site gets its URL alone: nothing runs to read the rest.
 func ManagedVars(fsys fs.FS, s Settings) []ManagedVar {
 	r := reader{fsys: fsys, root: "."}
 	if s.Root != "" {
@@ -148,8 +153,9 @@ func ManagedVars(fsys fs.FS, s Settings) []ManagedVar {
 	}
 	// a JavaScript framework's keys only for an app that runs JavaScript:
 	// a Laravel or Go app's package.json builds its assets, and nothing of it
-	// runs beside the app (homeport runs no backend beside a renderer)
-	if deps := r.deps(); deps != nil && (err != nil || !otherRuntime(p.Toolchain)) {
+	// runs beside the app (homeport runs no backend beside a renderer). None
+	// for a static site, which runs no server to read them
+	if deps := r.deps(); deps != nil && (err != nil || !otherRuntime(p.Toolchain) && p.Kind != Static) && !r.rscExport(deps) {
 		r.jsManaged(deps, want)
 	}
 	var out []ManagedVar
@@ -194,6 +200,16 @@ func (r reader) jsManaged(deps map[string]bool, want map[string]bool) {
 	if deps["astro"] && r.astroServerOutput() {
 		want["ASTRO_KEY"] = true
 	}
+}
+
+// rscExport: an rsc-kit app whose config makes a static export, in its
+// rscKit() call. Its plan can't say so (RSCKit: the build decides), and the
+// build's marker comes after its variables.
+func (r reader) rscExport(deps map[string]bool) bool {
+	return deps["@rsc-kit/core"] && slices.ContainsFunc(viteConfigs, func(f string) bool {
+		b, err := r.read(f)
+		return err == nil && rscExportRe.Match(callText(b, rscKitCallRe))
+	})
 }
 
 // lockfileNames says whether any of the folder's lockfiles matches re.
