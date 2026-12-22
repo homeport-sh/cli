@@ -649,6 +649,9 @@ func (r reader) js(p *Plan, cfg fileConfig, s Settings, runtime, runtimeFrom str
 	}
 	if entry == "" && binName == "" && settingsRun == "" && cfg.Run == "" {
 		switch {
+		case s.Kind == Static && (pr != nil || deps["@sveltejs/kit"]):
+			// the build settings say it's a site: nothing starts, so nothing's missing
+			return r.siteToolchain(p, pkg, pmName)
 		case errors.Is(stErr, errShell):
 			return fmt.Errorf("the start script (%s) needs a shell, which the sandbox doesn't have: set a start command - args to %s, like `%s` - "+
 				"and run anything before it (migrations) as the release command", st.says, rt, runArgs(rt, "server.js", nil, nil))
