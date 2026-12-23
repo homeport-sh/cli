@@ -76,7 +76,7 @@ func (r reader) detectRelease(p *Plan) (release, why, warning string) {
 			return "", "", "it has Prisma's migrations (" + prismaLock + "), but prisma is in devDependencies, and the bundle ships dependencies only: " +
 				"move it to dependencies for the release command to run prisma migrate deploy, or set one"
 		}
-		return "node_modules/prisma/" + migrateBins["prisma"] + " migrate deploy", "it has Prisma's migrations (prisma/migrations): prisma migrate deploy", ""
+		return migrateBinFile("prisma") + " migrate deploy", "it has Prisma's migrations (prisma/migrations): prisma migrate deploy", ""
 	}
 	return "", "", ""
 }
@@ -106,12 +106,7 @@ func (r reader) scriptArgs(p *Plan, pkg pkgJSON, name string, u scriptUse) (args
 		}
 		return "", "", from + says + ": set the " + what + ", args to " + p.Runtime + " (like `" + u.example + "`)"
 	}
-	if (st.bin == "bunx" || st.bin == "npx") && len(st.args) > 0 {
-		args := slices.DeleteFunc(slices.Clone(st.args), func(a string) bool { return a == "--bun" || a == "-y" || a == "--yes" })
-		if len(args) > 0 {
-			st.bin, st.args = args[0], args[1:]
-		}
-	}
+	st.unwrapExec()
 	switch {
 	case st.file != "" && st.runtime != "" && st.runtime != p.Runtime:
 		return "", "", fmt.Sprintf("%s runs on %s, and the app on %s: set the %s", from, title(st.runtime), title(p.Runtime), what)
@@ -124,6 +119,19 @@ func (r reader) scriptArgs(p *Plan, pkg pkgJSON, name string, u scriptUse) (args
 	}
 	return strings.Join(slices.Concat([]string{"node_modules/" + st.bin + "/" + bins[st.bin]}, st.args), " "), from, ""
 }
+
+// unwrapExec reads bunx x and npx x as x.
+func (st *start) unwrapExec() {
+	if (st.bin == "bunx" || st.bin == "npx") && len(st.args) > 0 {
+		args := slices.DeleteFunc(slices.Clone(st.args), func(a string) bool { return a == "--bun" || a == "-y" || a == "--yes" })
+		if len(args) > 0 {
+			st.bin, st.args = args[0], args[1:]
+		}
+	}
+}
+
+// migrateBinFile is a migration tool's command, by its file.
+func migrateBinFile(bin string) string { return "node_modules/" + bin + "/" + migrateBins[bin] }
 
 // prodDeps: package.json's dependencies alone, what a bundle ships.
 func (r reader) prodDeps() map[string]bool {

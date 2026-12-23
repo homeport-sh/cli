@@ -602,7 +602,13 @@ func (r reader) js(p *Plan, cfg fileConfig, s Settings, runtime, runtimeFrom str
 		}
 	}
 
-	rt, reason := r.runtimeFor(pkg, pr, st, stErr, stFrom, runtime, runtimeFrom)
+	// a start command typed as in a terminal says which runtime, over the
+	// script it's set in place of
+	says, saysErr, saysFrom := st, stErr, stFrom
+	if t, typed, err := typedCommand(pkg.Scripts, cmpOr(settingsRun, cfg.Run)); typed && t.runtime != "" {
+		says, saysErr, saysFrom = t, err, "start command"
+	}
+	rt, reason := r.runtimeFor(pkg, pr, says, saysErr, saysFrom, runtime, runtimeFrom)
 
 	// what it starts
 	name, layout := "Node", "app"

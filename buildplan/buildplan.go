@@ -602,6 +602,7 @@ func Detect(fsys fs.FS, s Settings) (Plan, error) {
 		p.Warnings = append(p.Warnings, "the repository's root is a workspace, and its app is "+suggest+": set the root directory to "+suggest+
 			", with the build command and output relative to it, for detection to read the app's folder (its queue, its release command)")
 	}
+	detectedRun := p.Run
 	if cfg.Run != "" {
 		p.Run = cfg.Run
 	}
@@ -768,6 +769,11 @@ func Detect(fsys fs.FS, s Settings) (Plan, error) {
 	p.Packages = planPackages(packages)
 	if p.Toolchain == "python" && p.Kind == Bundle && p.assemble != "" {
 		r.pyAsTyped(&p) // commands as a person types them (python.go)
+	}
+	if (p.Toolchain == "node" || p.Toolchain == "bun") && p.Kind == Bundle && p.assemble != "" {
+		if err := r.jsAsTyped(&p, detectedRun); err != nil { // the same (jsrun.go)
+			return Plan{}, err
+		}
 	}
 	switch {
 	case s.Command != "":
