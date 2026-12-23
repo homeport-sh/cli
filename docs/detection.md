@@ -348,6 +348,13 @@ before it, such as migrations, as the release command:
 release: node_modules/prisma/build/index.js migrate deploy
 ```
 
+On a Bun or Node app, a start command, release command, process, cron or
+queue drain may also be written as you'd type it in a terminal:
+`bun server.ts` and `node server.js` are the file, and `bun run serve` or
+`npm run serve` is what that script runs. `npm start` is how the app starts
+when you set nothing. One that needs a shell, or runs a dependency's command
+by name, fails the build with a message.
+
 A command from a dependency is run by its file under `node_modules`, since
 `node_modules/.bin` isn't shipped. It runs as the main module, so
 `require.main` and `import.meta.main` are the command itself. On Node that's
@@ -411,7 +418,8 @@ release (below), with no command of its own after it.
 
 - **Build command**: replaces the build. The bundle is still made from what
   it leaves.
-- **Start command**: the args to `bin`.
+- **Start command**: the args to `bin`, or the command as you'd type it
+  (below).
 - **Output**, or **kind** `binary`: you build the binary yourself, and the
   bundle isn't made. With no build script, set a build command too.
 - **Kind** `static`: the output folder is served as a site.
