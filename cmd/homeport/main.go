@@ -29,6 +29,7 @@ func (a *app) usage() {
   homeport link       link this folder to an app's environment; an --app
                       the team hasn't is created, asked first
                       [--team <slug>] [--app <name>] [--env <name>] [--yes]
+                      [--private]
   homeport deploy     upload this folder's working tree (what git would
                       commit, uncommitted changes included) and have
                       homeport build and release it; follows it until
@@ -39,7 +40,7 @@ func (a *app) usage() {
                       [--process name=cmd]…
                       [--save] [--unset run|release|processes|octane]…
                       [--team <slug> --app <name> [--env <name>]]
-                      [--yes] [--detach] [--timeout 30m]
+                      [--yes] [--private] [--detach] [--timeout 30m]
   homeport rollback   lists the earlier releases you can roll back to;
                       rollback <deploy|commit> ships that build again, no
                       build, as the dashboard's Roll back to this; asks
@@ -129,7 +130,8 @@ func (a *app) usage() {
 --run, --release and --process change this deploy alone, as the dashboard's
 "Redeploy with changes" does; --save keeps them for every deploy after it.
 --yes creates an app the team hasn't without asking: needed in CI, where
-there's no terminal to ask in.
+there's no terminal to ask in. --private makes that app private: only the
+team's own apps reach it, never the internet.
 
 In CI, set HOMEPORT_TOKEN to a token from homeport token create. Exit codes:
 0 live, 1 error, 2 usage, 3 not signed in, 4 build failed, 5 release

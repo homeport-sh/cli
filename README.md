@@ -100,6 +100,12 @@ The folder is then linked to it. `homeport link --app <name>` and
 A folder named after an app the team already has isn't deployed to it
 until you link it.
 
+`--private`, on either, makes the new app private: only your team's own
+apps reach it, at `http://<app>.internal`, never the internet. Give a
+caller that address in a variable: `API_URL=${{api.private_url}}`. An app
+you have already is made private, or public again, in its Settings on the
+dashboard.
+
 `homeport deploy` uploads the **working tree**: what git would commit,
 meaning tracked files plus untracked ones that aren't ignored, as they are
 on disk now, uncommitted changes included. homeport builds and releases it

@@ -39,6 +39,9 @@ type fakeAPI struct {
 	srv *httptest.Server
 	mu  sync.Mutex
 
+	// noPrivate: an API that doesn't know of private apps
+	noPrivate bool
+
 	// signing in: polls answered pending first, then slow_down once, then
 	// how it ends ("approve", "deny", "expire")
 	pending int
@@ -118,6 +121,7 @@ type fakeCreate struct {
 	Name        string `json:"name"`
 	Environment string `json:"environment"`
 	Root        string `json:"root"`
+	Private     bool   `json:"private"`
 }
 
 type fakeRoleChange struct {
@@ -254,7 +258,8 @@ func (f *fakeAPI) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		f.created = append(f.created, in)
 		made := cloud.App{ID: fmt.Sprintf("a0000000-0000-4000-8000-1%011d", len(f.created)), Name: in.Name, ProjectName: in.Name,
-			Environment: cmp.Or(in.Environment, "production"), Builds: "hosted", Domain: in.Name + ".homeport.app", Status: "no deploys yet"}
+			Environment: cmp.Or(in.Environment, "production"), Builds: "hosted", Domain: in.Name + ".homeport.app", Status: "no deploys yet",
+			Private: in.Private && !f.noPrivate}
 		f.apps = append(f.apps, made)
 		f.write(w, 201, made)
 	case r.Method == "GET" && strings.HasPrefix(p, "/v1/cli/teams/"+team1+"/apps/") && !strings.Contains(strings.TrimPrefix(p, "/v1/cli/teams/"+team1+"/apps/"), "/"):
