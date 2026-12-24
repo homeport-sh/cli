@@ -50,6 +50,7 @@ func (a *app) deploy(ctx context.Context, args []string) error {
 	detach := fs.Bool("detach", false, "start the deploy and don't wait for it")
 	timeout := fs.Duration("timeout", 30*time.Minute, "how long to wait for it to go live")
 	yes := fs.Bool("yes", false, "create the app if the team hasn't it, without asking (needed without a terminal)")
+	private := fs.Bool("private", false, privateFlag)
 	if err := parse(fs, args); err != nil {
 		return err
 	}
@@ -89,7 +90,7 @@ func (a *app) deploy(ctx context.Context, args []string) error {
 		dir = a.wd
 	}
 	if *appName != "" || *team != "" || unlinked {
-		o := &offer{yes: *yes, root: source.Folder(a.wd)}
+		o := &offer{yes: *yes, root: source.Folder(a.wd), private: *private}
 		name := *appName
 		if name == "" && unlinked {
 			if name, err = a.folderApp(); err != nil {
@@ -104,6 +105,11 @@ func (a *app) deploy(ctx context.Context, args []string) error {
 		if err != nil {
 			return err
 		}
+		if *private {
+			if err := keptPrivate(t); err != nil {
+				return err
+			}
+		}
 		// a folder deployed for the first time is linked to what it deployed
 		if unlinked {
 			if err := config.SaveLink(a.wd, t.link); err != nil {
@@ -115,6 +121,11 @@ func (a *app) deploy(ctx context.Context, args []string) error {
 		dir = at
 		if t, err = a.linked(ctx, c, *linkedTo, true); err != nil {
 			return err
+		}
+		if *private {
+			if err := keptPrivate(t); err != nil {
+				return err
+			}
 		}
 	}
 
@@ -245,11 +256,14 @@ func (a *app) followDeploy(ctx context.Context, c *cloud.Client, t *target, depl
 		case "live":
 			app, err := c.App(ctx, l.Team, l.App)
 			if err == nil && app.Domain != "" {
-				t.domain = app.Domain
+				t.domain, t.private = app.Domain, app.Private
 			}
-			if t.domain != "" {
-				fmt.Fprintf(a.out, "Live: https://%s\n", t.domain)
-			} else {
+			switch at := address(l.Project, t.domain, t.private); {
+			case t.private:
+				fmt.Fprintf(a.out, "Live: %s, for %s's own apps alone\n", at, l.TeamSlug)
+			case at != "":
+				fmt.Fprintf(a.out, "Live: %s\n", at)
+			default:
 				fmt.Fprintln(a.out, "Live.")
 			}
 			return nil

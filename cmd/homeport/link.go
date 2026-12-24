@@ -22,6 +22,7 @@ func (a *app) link(ctx context.Context, args []string) error {
 	appName := fs.String("app", "", "the app, by name")
 	env := fs.String("env", "", "the environment (default: production)")
 	yes := fs.Bool("yes", false, "create the app --app names if the team hasn't one, without asking (needed without a terminal)")
+	private := fs.Bool("private", false, privateFlag)
 	if err := parse(fs, args); err != nil {
 		return err
 	}
@@ -29,12 +30,17 @@ func (a *app) link(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	target, err := a.resolveOr(ctx, c, *team, *appName, *env, true, &offer{yes: *yes, root: source.Folder(a.wd)})
+	target, err := a.resolveOr(ctx, c, *team, *appName, *env, true, &offer{yes: *yes, root: source.Folder(a.wd), private: *private})
 	if errors.Is(err, errNotCreated) {
 		return nil
 	}
 	if err != nil {
 		return err
+	}
+	if *private {
+		if err := keptPrivate(target); err != nil {
+			return err
+		}
 	}
 	if err := config.SaveLink(a.wd, target.link); err != nil {
 		return err
@@ -48,6 +54,7 @@ func (a *app) link(ctx context.Context, args []string) error {
 type target struct {
 	link      config.Link
 	domain    string
+	private   bool
 	dashboard string
 }
 
@@ -147,7 +154,7 @@ func (a *app) resolveOr(ctx context.Context, c *cloud.Client, teamSlug, appName,
 		env = envs[i]
 	}
 	return &target{link: config.Link{Team: team.ID, TeamSlug: team.Slug, App: env.ID, Project: env.ProjectName, Environment: env.Environment},
-		domain: env.Domain, dashboard: orDefault(who.Dashboard)}, nil
+		domain: env.Domain, private: env.Private, dashboard: orDefault(who.Dashboard)}, nil
 }
 
 // pickTeam is the team teamSlug names (by its address or id), else the
@@ -209,7 +216,7 @@ func (a *app) linked(ctx context.Context, c *cloud.Client, l config.Link, hosted
 		return nil, usageErr("%s/%s (%s) is deployed by %s, not built by homeport", team.Slug, env.ProjectName, env.Environment, sourceName(env.Builds))
 	}
 	return &target{link: config.Link{Team: team.ID, TeamSlug: team.Slug, App: env.ID, Project: env.ProjectName, Environment: env.Environment},
-		domain: env.Domain, dashboard: orDefault(who.Dashboard)}, nil
+		domain: env.Domain, private: env.Private, dashboard: orDefault(who.Dashboard)}, nil
 }
 
 func sourceName(builds string) string {

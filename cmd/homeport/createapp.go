@@ -23,6 +23,37 @@ type offer struct {
 	fromFolder bool
 	// root: the app's folder in what deploy uploads (source.Folder)
 	root string
+	// private: only the team's own apps reach it
+	private bool
+}
+
+const privateFlag = "make the app private: only the team's own apps reach it (an app it has already is changed in its Settings)"
+
+// errMadePublic is an app asked to be private that isn't: a control plane
+// that didn't know to.
+func errMadePublic(name string) error {
+	return fmt.Errorf("%s was created, but public: private apps aren't available yet. Nothing was deployed", name)
+}
+
+// keptPrivate refuses --private for an app that's public: deploying it or
+// linking it wouldn't make it private.
+func keptPrivate(t *target) error {
+	if t.private {
+		return nil
+	}
+	return usageErr("%s/%s is public, and --private only makes a new app private: change this one in its Settings on the dashboard", t.link.TeamSlug, t.link.Project)
+}
+
+// address is where an environment is reached: a private app's by the
+// team's own apps ("" when it has none).
+func address(project, domain string, private bool) string {
+	switch {
+	case private:
+		return "http://" + project + ".internal"
+	case domain != "":
+		return "https://" + domain
+	}
+	return ""
 }
 
 // errNotCreated is a person's no to making an app: nothing more to do.
@@ -100,7 +131,11 @@ func (a *app) create(ctx context.Context, c *cloud.Client, team cloud.Team, name
 			return nil, usageErr("no app %q on team %q: pass --yes to create it (there's no terminal to ask in), or run `homeport link` to pick one of its apps",
 				name, team.Slug)
 		}
-		fmt.Fprintf(a.out, "No app %q on team %q. Create it? [y/N] ", name, team.Slug)
+		how := ""
+		if o.private {
+			how = ", private to the team's own apps"
+		}
+		fmt.Fprintf(a.out, "No app %q on team %q. Create it%s? [y/N] ", name, team.Slug, how)
 		answer, err := a.line()
 		if err != nil {
 			return nil, err
@@ -110,9 +145,12 @@ func (a *app) create(ctx context.Context, c *cloud.Client, team cloud.Team, name
 			return nil, errNotCreated
 		}
 	}
-	made, err := c.CreateApp(ctx, team.ID, cloud.NewApp{Name: name, Environment: env, Root: o.root})
+	made, err := c.CreateApp(ctx, team.ID, cloud.NewApp{Name: name, Environment: env, Root: o.root, Private: o.private})
 	if err != nil {
 		return nil, err
+	}
+	if o.private && !made.Private {
+		return nil, errMadePublic(made.ProjectName)
 	}
 	fmt.Fprintf(a.out, "Created %s/%s (%s), deployed from your computer.\n", team.Slug, made.ProjectName, made.Environment)
 	return made, nil

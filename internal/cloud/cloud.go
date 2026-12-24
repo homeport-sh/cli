@@ -273,8 +273,11 @@ type App struct {
 	Repo        string
 	// Provider is where its code comes from: github, gitlab, …, upload,
 	// or cli (no repository: deployed from the CLI)
-	Provider   string
-	Domain     string
+	Provider string
+	Domain   string
+	// Private: Domain doesn't answer, only the team's own apps reach it, at
+	// http://<ProjectName>.internal
+	Private    bool
 	Builds     string // hosted, ci or upload
 	Status     string
 	LastDeploy *Deploy
@@ -297,6 +300,8 @@ type NewApp struct {
 	Environment string `json:"environment,omitempty"`
 	// Root is the app's folder in what deploy uploads ("": its top)
 	Root string `json:"root,omitempty"`
+	// Private: only the team's own apps reach it
+	Private bool `json:"private,omitempty"`
 }
 
 // CreateApp makes a team an app deployed from the CLI, and answers its

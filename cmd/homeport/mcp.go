@@ -229,7 +229,7 @@ func (a *app) mcpServer() *mcp.Server {
 	}
 
 	mcp.AddTool(s, &mcp.Tool{Name: "list_apps", Annotations: readOnly,
-		Description: "Lists the signed-in person's teams and each team's apps and environments: name, environment, how it's built (hosted: homeport builds it; ci: its own CI deploys it), its address and its status. Changes nothing."},
+		Description: "Lists the signed-in person's teams and each team's apps and environments: name, environment, how it's built (hosted: homeport builds it; ci: its own CI deploys it), its address, whether it's private (only the team's own apps reach it) and its status. Changes nothing."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, any, error) {
 			c, err := a.client()
 			if err != nil {
@@ -239,7 +239,11 @@ func (a *app) mcpServer() *mcp.Server {
 			if err != nil {
 				return refused(err)
 			}
-			type env struct{ App, Environment, Builds, Address, Status string }
+			type env struct {
+				App, Environment, Builds, Address string
+				Private                           bool
+				Status                            string
+			}
 			type team struct {
 				Team, Role string
 				Apps       []env
@@ -252,11 +256,7 @@ func (a *app) mcpServer() *mcp.Server {
 				}
 				tm := team{Team: t.Slug, Role: t.Role, Apps: []env{}}
 				for _, e := range apps {
-					addr := ""
-					if e.Domain != "" {
-						addr = "https://" + e.Domain
-					}
-					tm.Apps = append(tm.Apps, env{App: e.ProjectName, Environment: e.Environment, Builds: e.Builds, Address: addr, Status: e.Status})
+					tm.Apps = append(tm.Apps, env{App: e.ProjectName, Environment: e.Environment, Builds: e.Builds, Address: address(e.ProjectName, e.Domain, e.Private), Private: e.Private, Status: e.Status})
 				}
 				out = append(out, tm)
 			}
@@ -355,8 +355,9 @@ func (a *app) mcpServer() *mcp.Server {
 		Build string `json:"build" jsonschema:"the build's id, as deploy answered it"`
 	}
 	type createIn struct {
-		Team string `json:"team" jsonschema:"the team's address (slug)"`
-		Name string `json:"name" jsonschema:"the app's name: lowercase letters, digits and dashes, up to 40"`
+		Team    string `json:"team" jsonschema:"the team's address (slug)"`
+		Name    string `json:"name" jsonschema:"the app's name: lowercase letters, digits and dashes, up to 40"`
+		Private bool   `json:"private,omitempty" jsonschema:"make it private: only the team's own apps reach it, at http://<name>.internal, never the internet"`
 	}
 	mcp.AddTool(s, &mcp.Tool{Name: "create_app", Annotations: changes("Create an app"),
 		Description: "Creates an app in a team with no repository - deployed from this computer, its production environment on an address of its own - and links the folder this server runs in to it when nothing links that folder yet, so deploy deploys there. It counts toward the team's plan's apps." + asks},
@@ -377,22 +378,29 @@ func (a *app) mcpServer() *mcp.Server {
 			// the folder is linked to it only when nothing links it yet
 			_, _, err = config.FindLink(a.wd)
 			link := errors.Is(err, config.ErrNotLinked)
-			what := fmt.Sprintf("Create an app %q in %s, deployed from your computer (no repository; it counts toward the plan's apps)?", in.Name, team.Slug)
+			kind := "an app"
+			if in.Private {
+				kind = "a private app (only the team's own apps reach it)"
+			}
+			what := fmt.Sprintf("Create %s %q in %s, deployed from your computer (no repository; it counts toward the plan's apps)?", kind, in.Name, team.Slug)
 			if link {
-				what = fmt.Sprintf("Create an app %q in %s, deployed from your computer (no repository; it counts toward the plan's apps), and link %q to it?", in.Name, team.Slug, a.wd)
+				what = fmt.Sprintf("Create %s %q in %s, deployed from your computer (no repository; it counts toward the plan's apps), and link %q to it?", kind, in.Name, team.Slug, a.wd)
 			}
 			if ask, err := approve(req, what); err != nil {
 				return refused(err)
 			} else if ask != nil {
 				return ask, nil, nil
 			}
-			n := cloud.NewApp{Name: in.Name}
+			n := cloud.NewApp{Name: in.Name, Private: in.Private}
 			if link {
 				n.Root = source.Folder(a.wd)
 			}
 			made, err := c.CreateApp(ctx, team.ID, n)
 			if err != nil {
 				return refused(err)
+			}
+			if in.Private && !made.Private {
+				return refused(errMadePublic(made.ProjectName))
 			}
 			if link {
 				l := config.Link{Team: team.ID, TeamSlug: team.Slug, App: made.ID, Project: made.ProjectName, Environment: made.Environment}
@@ -403,7 +411,7 @@ func (a *app) mcpServer() *mcp.Server {
 			return result(struct {
 				Team, App, Environment, Address string
 				Linked                          bool
-			}{team.Slug, made.ProjectName, made.Environment, "https://" + made.Domain, link})
+			}{team.Slug, made.ProjectName, made.Environment, address(made.ProjectName, made.Domain, made.Private), link})
 		})
 
 	mcp.AddTool(s, &mcp.Tool{Name: "deploy_status", Annotations: readOnly,
