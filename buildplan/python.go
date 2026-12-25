@@ -11,8 +11,8 @@ import (
 	"strings"
 )
 
-// Python apps (design/python.md): Django, FastAPI and Flask, installed with
-// uv from uv.lock or requirements.txt. The bundle's bin is the interpreter
+// Python apps (design/python.md): Django, FastAPI, Flask and Streamlit,
+// installed with uv from uv.lock or requirements.txt. The bundle's bin is the interpreter
 // itself - python-build-standalone's CPython, which links libpython
 // statically - with the stdlib and the app's dependencies in lib/python3.X
 // beside it. CPython finds its prefix by walking up from its executable's
@@ -105,10 +105,35 @@ const pyBuild = ".homeport-build"
 var pyEntries = []string{"main.py", "app.py", "wsgi.py", "asgi.py", "api.py", "server.py", "app/main.py", "app/__init__.py", "src/main.py",
 	"src/app.py", "api/main.py"}
 
+// streamlitEntries are the files a Streamlit app is looked for in, in
+// order: streamlit's own default, then the usual names.
+var streamlitEntries = []string{"streamlit_app.py", "app.py", "main.py", "Home.py", "src/streamlit_app.py"}
+
+var importsStreamlit = regexp.MustCompile(`(?m)^\s*(?:import|from)\s+streamlit\b`)
+
+// streamlitRun starts file on homeport's port and address, with no browser
+// to open, no watch on a release that never changes, and no usage reports.
+func streamlitRun(file string) string {
+	return "-m streamlit run " + file + " --server.port $PORT --server.address 0.0.0.0 --server.headless true" +
+		" --server.fileWatcherType none --browser.gatherUsageStats false"
+}
+
+// streamlitEntry is the file a Streamlit app is run from: the first of
+// streamlitEntries that imports it.
+func (r reader) streamlitEntry() (string, error) {
+	for _, f := range streamlitEntries {
+		if b, err := r.read(f); err == nil && importsStreamlit.Match(b) {
+			return f, nil
+		}
+	}
+	return "", fmt.Errorf("no Streamlit app found in %s: set the start command (args to python, like `%s`)",
+		strings.Join(streamlitEntries, ", "), streamlitRun("my_app.py"))
+}
+
 // pythonFiles are the files Python detection reads (Files).
 func pythonFiles() []string {
 	return slices.Concat([]string{"pyproject.toml", "uv.lock", "requirements.txt", "Pipfile", "Pipfile.lock", "poetry.lock", ".python-version",
-		"runtime.txt", "manage.py", "alembic.ini"}, pyEntries)
+		"runtime.txt", "manage.py", "alembic.ini", "streamlit_app.py", "Home.py", "src/streamlit_app.py"}, pyEntries)
 }
 
 // python says whether the app is a Python app: it has Python's project
@@ -147,6 +172,8 @@ func (r reader) pyFramework() string {
 		return "FastAPI"
 	case deps["flask"]:
 		return "Flask"
+	case deps["streamlit"]:
+		return "Streamlit"
 	}
 	return ""
 }
@@ -242,9 +269,17 @@ func (r reader) py(p *Plan, cfg fileConfig, run, python string) error {
 		case err == nil:
 			server, web = "gunicorn", "-m gunicorn --bind 0.0.0.0:$PORT "+r.gunicornConfig()+entry
 		}
+	case "Streamlit":
+		entry, err := r.streamlitEntry()
+		if err != nil && run == "" {
+			return err
+		}
+		if err == nil {
+			web = streamlitRun(entry)
+		}
 	default:
 		if run == "" {
-			return errors.New("a Python app homeport doesn't recognise (Django, FastAPI or Flask): set the start command - args to python, " +
+			return errors.New("a Python app homeport doesn't recognise (Django, FastAPI, Flask or Streamlit): set the start command - args to python, " +
 				"like `-m myapp` or `server.py --port $PORT`")
 		}
 	}

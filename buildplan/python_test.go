@@ -131,6 +131,45 @@ func TestPythonFrameworks(t *testing.T) {
 	}
 }
 
+// A Streamlit app is started by streamlit itself, on homeport's port and
+// address: from streamlit_app.py, its own default, or another of the usual
+// files that imports it.
+func TestStreamlit(t *testing.T) {
+	const flags = " --server.port $PORT --server.address 0.0.0.0 --server.headless true --server.fileWatcherType none --browser.gatherUsageStats false"
+	const app = "import streamlit as st\n\nst.title('hi')\n"
+	for _, tc := range []struct {
+		name  string
+		files map[string]string
+		run   string
+	}{
+		{"its default", map[string]string{"requirements.txt": "streamlit\n", "streamlit_app.py": app}, "streamlit_app.py"},
+		{"with uv", pyproject([]string{"streamlit>=1.40"}, "main.py", "from streamlit import title\ntitle('hi')\n"), "main.py"},
+		{"a helper beside it", map[string]string{"requirements.txt": "streamlit\n", "app.py": "x = 1\n", "Home.py": app}, "Home.py"},
+	} {
+		p := detect(t, tc.files, buildplan.Settings{})
+		if p.Framework != "Streamlit" || p.Run != "-m streamlit run "+tc.run+flags {
+			t.Errorf("%s: framework %q run %q", tc.name, p.Framework, p.Run)
+		}
+		for f := range tc.files {
+			if !slices.Contains(buildplan.Files(), f) {
+				t.Errorf("%s: %s not listed", tc.name, f)
+			}
+		}
+	}
+	// a start command of its own wins; a web framework's app that also has
+	// Streamlit is that framework's
+	if p := detect(t, map[string]string{"requirements.txt": "streamlit\n", "ui.py": app}, buildplan.Settings{Run: "-m streamlit run ui.py"}); p.Run != "-m streamlit run ui.py" {
+		t.Errorf("its own start command: %q", p.Run)
+	}
+	if p := detect(t, map[string]string{"requirements.txt": "streamlit\nfastapi\n", "main.py": "app = FastAPI()\n"}, buildplan.Settings{}); p.Framework != "FastAPI" {
+		t.Errorf("FastAPI's: %q", p.Framework)
+	}
+	if _, err := buildplan.Detect(repo(map[string]string{"requirements.txt": "streamlit\n", "ui.py": app}), buildplan.Settings{}); err == nil ||
+		!strings.Contains(err.Error(), "-m streamlit run") {
+		t.Errorf("no file found: %v", err)
+	}
+}
+
 // Django: its static files collected at build, without failing a build whose
 // settings need what the build doesn't have; a warning when nothing will
 // serve them.
