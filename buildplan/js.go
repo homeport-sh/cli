@@ -504,8 +504,21 @@ func (r reader) js(p *Plan, cfg fileConfig, s Settings, runtime, runtimeFrom str
 	if slices.Contains(svelteAdapters, "@orochibraru/svelte-smol") {
 		return errors.New("svelte-smol isn't supported: SvelteKit's own Bun adapter compiles an app - use @sveltejs/adapter-bun with buildOptions.compile")
 	}
+	// adapter-auto, the starter's, uses the adapter of the host it's on
+	// (svelteAuto) - unless the app is a site, or starts a server of its own
+	auto := slices.Equal(svelteAdapters, []string{"@sveltejs/adapter-auto"}) && s.Kind == "" && s.Output == "" && cfg.Static == "" && cfg.Build.Artifact == ""
+	if own, err := parseStart(pkg.Scripts, "start", 0); err == nil && own.file != "" && !strings.HasPrefix(clean(own.file)+"/", "build/") {
+		auto = false
+	}
 	var pr *preset
 	for _, c := range presets {
+		if auto {
+			if c.deps[0] == "@sveltejs/adapter-node" {
+				pr = &c.p
+				break
+			}
+			continue
+		}
 		if c.p.name == "SvelteKit" {
 			if len(svelteAdapters) > 0 && !slices.Contains(svelteAdapters, c.deps[0]) {
 				continue
@@ -677,17 +690,8 @@ func (r reader) js(p *Plan, cfg fileConfig, s Settings, runtime, runtimeFrom str
 		case pr != nil:
 			return fmt.Errorf("can't tell how this %s app starts: add a start script (like `%s server.js`), or set a start command", pr.name, rt)
 		case deps["@sveltejs/kit"]:
-			// adapter-auto, or none: it builds nothing that serves here
-			// (new projects set it in vite.config, with no svelte.config.js)
-			f := svelteConfigs[0]
-			for _, c := range svelteConfigs {
-				if r.exists(c) {
-					f = c
-					break
-				}
-			}
-			return errors.New("SvelteKit's adapter-auto can't pick a server here: install @sveltejs/adapter-node " +
-				"(or adapter-bun, or adapter-static for a static site) and set it in " + f)
+			// no adapter: it builds nothing that serves
+			return errors.New("this SvelteKit app has no adapter to build a server with: " + r.svelteAdapterHelp())
 		}
 		// nothing says it's a server: its api/ folder's handlers, else a
 		// guess, as before - a binary its build makes, else a site folder
@@ -757,6 +761,9 @@ func (r reader) js(p *Plan, cfg fileConfig, s Settings, runtime, runtimeFrom str
 	if build == "" && layout != "app" {
 		return fmt.Errorf("%s needs a build: package.json has no build script", name)
 	}
+	if auto && build != "" {
+		build = join("export "+svelteAuto, build, "unset GCP_BUILDPACKS")
+	}
 	keepMaps := slices.Contains(flags, "--enable-source-maps")
 	bin, sums := "/usr/local/bin/node", nodeSum(nodeV)
 	if rt == "bun" {
@@ -769,7 +776,11 @@ func (r reader) js(p *Plan, cfg fileConfig, s Settings, runtime, runtimeFrom str
 	if pr != nil && pr.name == "SvelteKit" && entry != "" && binName == "" && settingsRun == "" && cfg.Run == "" {
 		// what it starts is the adapter's: missing, the build fails here,
 		// not the deploy
-		p.assemble = join(`{ [ -f `+entry+` ] || { echo 'homeport: the build made no `+entry+` - is the adapter in the config the one installed, and its out this?' >&2; exit 1; }; }`, p.assemble)
+		why := "the build made no " + entry + " - is the adapter in the config the one installed, and its out this?"
+		if auto {
+			why = "adapter-auto made no server (" + entry + "): " + r.svelteAdapterHelp()
+		}
+		p.assemble = join(`{ [ -f `+entry+` ] || { echo 'homeport: `+why+`' >&2; exit 1; }; }`, p.assemble)
 	}
 	if main != "" && relPath(main) && settingsRun == "" && cfg.Run == "" && !r.runs(main) {
 		// not there as pushed: the build made it, or the build says so,
@@ -1073,6 +1084,25 @@ func (r reader) nitroInline(framework string) error {
 	}
 	return fmt.Errorf("the build compiles Nitro's server (.output/server/index.mjs), which serves its public assets from beside it, and a binary has nothing beside it: "+
 		"set serveStatic: 'inline' in %s, so they're in the binary", where)
+}
+
+// svelteAuto is what adapter-auto knows Google Cloud Run by: a container
+// that runs adapter-node's server, as homeport does. It installs the
+// adapter-node its SvelteKit goes with, unless the app has one. Set while
+// the app builds, never when it runs.
+const svelteAuto = "GCP_BUILDPACKS=1"
+
+// svelteAdapterHelp: which adapter to install, and the config to set it in
+// (new projects have it in vite.config, with no svelte.config.js).
+func (r reader) svelteAdapterHelp() string {
+	f := svelteConfigs[0]
+	for _, c := range svelteConfigs {
+		if r.exists(c) {
+			f = c
+			break
+		}
+	}
+	return "install @sveltejs/adapter-node (or adapter-bun, or adapter-static for a static site) and set it in " + f
 }
 
 var svelteAdapterImportRe = regexp.MustCompile("\\bfrom\\s*['\"`](@sveltejs/adapter-[a-z0-9-]+|@orochibraru/svelte-smol)['\"`]")

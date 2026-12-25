@@ -329,16 +329,11 @@ func TestASettingSaysItsAStaticSite(t *testing.T) {
 	for name, files := range map[string]map[string]string{
 		"TanStack Start without Nitro": js(`{"scripts":{"build":"vite build"},"dependencies":{"@tanstack/react-start":"1.169.3"},"devDependencies":{"vite":"8"}}`, "package-lock.json", "{}"),
 		"SvelteKit, adapter-auto":      js(`{"scripts":{"build":"vite build"},"devDependencies":{"@sveltejs/kit":"2","@sveltejs/adapter-auto":"6","vite":"8"}}`, "package-lock.json", "{}"),
+		"SvelteKit, no adapter":        js(`{"scripts":{"build":"vite build"},"devDependencies":{"@sveltejs/kit":"2","vite":"8"}}`, "package-lock.json", "{}"),
 	} {
 		p, err := buildplan.Detect(repo(files), buildplan.Settings{Kind: buildplan.Static, Output: "dist/client"})
 		if err != nil || p.Kind != buildplan.Static || p.Artifact != "dist/client" || p.Run != "" || !strings.Contains(p.Command, "npm run build") {
 			t.Errorf("%s: %+v %v", name, p, err)
-		}
-		if name == "TanStack Start without Nitro" {
-			continue // srvx starts it
-		}
-		if _, err := buildplan.Detect(repo(files), buildplan.Settings{}); err == nil {
-			t.Errorf("%s: detected as a server with nothing to start", name)
 		}
 	}
 }
