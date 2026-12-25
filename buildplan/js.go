@@ -1769,21 +1769,38 @@ func nodeSum(v string) map[string]string {
 // (a stopped app is sent SIGTERM, which wouldn't flush it); and a server
 // on $PORT that listens on localhost only - Fastify's default - listening
 // on every address instead, since nothing else in the sandbox reaches it.
+// A server on localhost at a port of its own (Fastify's getting started)
+// is opened at the sandbox's address and that port too, where the host's
+// port search finds it (homeportd's sandbox-listen): a second after it
+// listens, and only when it's the app's one server - with another that's
+// reachable, in this process or one it started, it's the app's inner one.
 // No single quotes: it's written in some.
 func boot(env map[string]string) string {
 	e, _ := json.Marshal(env)
 	if env == nil {
 		e = []byte("{}")
 	}
-	return `import * as m from "node:module";import net from "node:net";import http from "node:http";import https from "node:https";` +
+	return `import * as m from "node:module";import net from "node:net";import http from "node:http";import https from "node:https";import os from "node:os";import fs from "node:fs";import{isMainThread}from "node:worker_threads";` +
 		`const e=` + string(e) + `;for(const k in e){const v=e[k][0]==="$"?process.env[e[k].slice(1)]:e[k];if(v!==undefined)process.env[k]??=v}` +
 		`try{if(m.enableCompileCache){m.enableCompileCache(new URL("../` + CacheDir + `",import.meta.url).pathname);` +
 		`for(const t of [5e3,6e4])setTimeout(()=>{try{m.flushCompileCache()}catch{}},t).unref()}}catch{}` +
 		`const p=Number(process.env.PORT),l=["localhost","127.0.0.1"];` +
+		// q the localhost server's port, b its opening, f: there's a
+		// reachable server, or a second localhost one
+		`const L=net.Server.prototype.listen;let q,b,f=!isMainThread;const no=()=>{f=true;b?.close();b=null};` +
+		`const open=(s,n)=>{if(f||q===n)return;if(q)return no();q=n;` +
+		`s.once("listening",()=>setTimeout(()=>{if(f||!s.listening||others())return;` +
+		`const i=Object.values(os.networkInterfaces()).flat().find(i=>i.family==="IPv4"&&!i.internal);if(!i)return;` +
+		`b=net.createServer({allowHalfOpen:true,noDelay:true},c=>s.emit("connection",c));b.on("error",()=>{});L.call(b,n,i.address);b.unref()},1e3).unref());` +
+		`s.once("close",()=>b?.close())};` +
+		// whether any process here listens where it's reachable (state 0A,
+		// at an address that isn't 127.x or ::1)
+		`const others=()=>["tcp","tcp6"].some(t=>{try{return fs.readFileSync("/proc/net/"+t,"utf8").split("\n").some(r=>{const c=r.trim().split(/\s+/);` +
+		`return c[3]==="0A"&&!/^(.{6}7F|0{24}01000000|0{16}FFFF0000.{6}7F):/.test(c[1])})}catch{return false}});` +
 		// each server class that defines its own listen: node:net's, and on
 		// Bun, its http.Server and https.Server, which aren't net's
 		`for(const S of [net.Server,http.Server,https.Server]){if(!Object.hasOwn(S.prototype,"listen"))continue;const o=S.prototype.listen;` +
-		`S.prototype.listen=function(...a){const x=a[0];` +
-		`if(x&&typeof x==="object"&&Number(x.port)===p&&l.includes(x.host))a[0]={...x,host:"0.0.0.0"};` +
-		`else if(Number(x)===p&&l.includes(a[1]))a[1]="0.0.0.0";return o.apply(this,a)}}`
+		`S.prototype.listen=function(...a){const x=a[0],O=x&&typeof x==="object",n=Number(O?x.port:x),h=O?x.host:a[1];` +
+		`if(n>0&&this!==b){if(n!==p&&(l.includes(h)||h==="::1"))open(this,n);else no()}` +
+		`if(n===p&&l.includes(h)){if(O)a[0]={...x,host:"0.0.0.0"};else a[1]="0.0.0.0"}return o.apply(this,a)}}`
 }
