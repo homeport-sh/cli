@@ -266,13 +266,20 @@ func (a *app) followDeploy(ctx context.Context, c *cloud.Client, t *target, depl
 			default:
 				fmt.Fprintln(a.out, "Live.")
 			}
+			if d.Hint != "" {
+				fmt.Fprintf(a.out, "Hint: %s\n", d.Hint)
+			}
 			return nil
 		case "failed", "superseded":
 			why := d.Detail
 			if why == "" {
 				why = "the deploy " + d.Status
 			}
-			return withCode(exitDeployFailed, fmt.Errorf("%s: %s", why, page))
+			why += ": " + page
+			if d.Hint != "" {
+				why += "\nHint: " + d.Hint
+			}
+			return withCode(exitDeployFailed, errors.New(why))
 		}
 		if err := a.sleep(ctx, pollEvery); err != nil {
 			return stillGoing()

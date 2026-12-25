@@ -436,6 +436,9 @@ func (a *app) mcpServer() *mcp.Server {
 					return refused(err)
 				}
 				ans["release"], ans["detail"] = d.Status, d.Detail
+				if d.Hint != "" {
+					ans["hint"] = d.Hint
+				}
 			}
 			return result(ans)
 		})

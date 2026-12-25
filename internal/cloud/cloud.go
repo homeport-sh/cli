@@ -243,6 +243,7 @@ type Deploy struct {
 	Ref       string
 	Status    string // pending, uploaded, deploying, live, failed, superseded
 	Detail    string
+	Hint      string // what to do about it, when homeport knows ("" else)
 	CreatedAt time.Time
 	Build     string
 	// RollbackOf: a rollback's, the deploy whose build it shipped again;
