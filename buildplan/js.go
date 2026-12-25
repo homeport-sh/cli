@@ -617,6 +617,7 @@ func (r reader) js(p *Plan, cfg fileConfig, s Settings, runtime, runtimeFrom str
 	}
 	var env map[string]string
 	entry, binName := "", ""
+	main := "" // entry, when it's package.json's main
 	var args, flags []string
 	if pr != nil {
 		name, layout, env, entry = pr.name, pr.layout, pr.env, pr.entry
@@ -650,8 +651,10 @@ func (r reader) js(p *Plan, cfg fileConfig, s Settings, runtime, runtimeFrom str
 	case pr != nil && pr.entry != "":
 	case rt == "bun" && (pkg.Module != "" || pkg.Main != ""):
 		entry = cmpOr(pkg.Module, pkg.Main)
-	case pkg.Main != "":
-		entry = pkg.Main
+		main = entry
+	default:
+		entry = r.mainFile(pkg, pr, cfg.Build.Command)
+		main = entry
 	}
 	if entry == "" && binName == "" && settingsRun == "" && cfg.Run == "" {
 		switch {
@@ -672,8 +675,16 @@ func (r reader) js(p *Plan, cfg fileConfig, s Settings, runtime, runtimeFrom str
 			return fmt.Errorf("can't tell how this %s app starts: add a start script (like `%s server.js`), or set a start command", pr.name, rt)
 		case deps["@sveltejs/kit"]:
 			// adapter-auto, or none: it builds nothing that serves here
+			// (new projects set it in vite.config, with no svelte.config.js)
+			f := svelteConfigs[0]
+			for _, c := range svelteConfigs {
+				if r.exists(c) {
+					f = c
+					break
+				}
+			}
 			return errors.New("SvelteKit's adapter-auto can't pick a server here: install @sveltejs/adapter-node " +
-				"(or adapter-bun, or adapter-static for a static site) and set it in svelte.config.js")
+				"(or adapter-bun, or adapter-static for a static site) and set it in " + f)
 		}
 		// nothing says it's a server: its api/ folder's handlers, else a
 		// guess, as before - a binary its build makes, else a site folder
@@ -756,6 +767,12 @@ func (r reader) js(p *Plan, cfg fileConfig, s Settings, runtime, runtimeFrom str
 		// what it starts is the adapter's: missing, the build fails here,
 		// not the deploy
 		p.assemble = join(`{ [ -f `+entry+` ] || { echo 'homeport: the build made no `+entry+` - is the adapter in the config the one installed, and its out this?' >&2; exit 1; }; }`, p.assemble)
+	}
+	if main != "" && relPath(main) && settingsRun == "" && cfg.Run == "" && !r.runs(main) {
+		// not there as pushed: the build made it, or the build says so,
+		// before a deploy fails on it
+		p.assemble = join(`{ [ -f `+main+` ] || [ -f `+main+`.js ] || [ -f `+strings.TrimSuffix(main, ".js")+`.ts ] || [ -d `+main+` ] || { echo "homeport: package.json's main is `+main+`, which isn't there: `+
+			`set main to the file that starts the app, or add a start script (like `+rt+` server.js)" >&2; exit 1; }; }`, p.assemble)
 	}
 	if kind, dir := publicTree(pr, layout, entry, binName, args, r.ws); kind != "" {
 		p.assemble = join(p.assemble, prerendered(kind, dir, settingsRun != "" || cfg.Run != ""))
@@ -862,6 +879,33 @@ func cmpOr(a, b string) string {
 
 func join(parts ...string) string {
 	return strings.Join(slices.DeleteFunc(parts, func(s string) bool { return s == "" }), " && ")
+}
+
+// mainFile is the file an app with no start script starts: package.json's
+// main, or - when that isn't there and nothing builds it (npm init writes
+// index.js whatever the file is) - the one that is, of those a server's
+// guides name. A web framework's app needs no main to say so. "" when
+// nothing says.
+func (r reader) mainFile(pkg pkgJSON, pr *preset, build string) string {
+	if pkg.Main == "" && pr == nil {
+		return ""
+	}
+	if build != "" || pkg.Scripts[r.buildScript()] != "" || pkg.Main != "" && r.runs(pkg.Main) {
+		return pkg.Main
+	}
+	for _, f := range []string{"server.js", "app.js", "index.js"} {
+		if r.exists(f) {
+			return f
+		}
+	}
+	return pkg.Main
+}
+
+// runs: name is a file the runtime starts, as pushed - itself, without its
+// extension (Bun's .ts too), or a folder's index; to Bun a .js that isn't
+// there is the .ts that is (Elysia's starter).
+func (r reader) runs(name string) bool {
+	return r.exists(strings.TrimSuffix(name, ".js")+".ts") || r.exists(name) || r.exists(name+".js") || r.exists(path.Join(name, "index.js")) || r.exists(path.Join(name, "index.ts"))
 }
 
 // runArgs: the args to the bundle's bin - the runtime - that start entry,

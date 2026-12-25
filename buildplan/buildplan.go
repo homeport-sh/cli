@@ -994,6 +994,12 @@ type reader struct {
 // projectFiles: what tells an app apart, any one of them in its folder
 var projectFiles = []string{"package.json", "go.mod", "composer.json", "index.php", "public/index.php", "Cargo.toml", "pyproject.toml", "requirements.txt", "index.html"}
 
+// notYet are the languages homeport has no build for, by the file that says
+// an app is in one.
+var notYet = []struct{ file, language string }{
+	{"Gemfile", "Ruby"}, {"mix.exs", "Elixir"}, {"pom.xml", "Java"}, {"build.gradle", "Java"}, {"build.gradle.kts", "Java"},
+}
+
 // unknown is why a folder with no project in it can't be built: the
 // folders just below it that hold one, to set as the app's folder, when
 // there are any (the app is in web/ of its repository), else what was
@@ -1006,6 +1012,11 @@ func (r reader) unknown() string {
 	if len(below) > 0 {
 		return "can't tell how to build this app: its folder has no project, but " + strings.Join(below, ", ") +
 			" does - set it as the app's folder in the build settings"
+	}
+	for _, l := range notYet {
+		if r.exists(l.file) {
+			return "homeport doesn't run " + l.language + " apps yet (" + l.file + "): ask for it at https://homeport.sh/request, and we'll tell you when it does"
+		}
 	}
 	return "can't tell how to build this app: no package.json, go.mod, composer.json, index.php, Cargo.toml, pyproject.toml, requirements.txt or index.html in its folder - " +
 		"set the app's folder, or the build and output, in the app's build settings"

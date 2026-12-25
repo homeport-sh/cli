@@ -49,3 +49,13 @@ func TestSvelteKitWithAServerAdapterStillDetects(t *testing.T) {
 		}
 	}
 }
+
+// New SvelteKit projects set the adapter in vite.config, with no
+// svelte.config.js: the refusal names the file that's there.
+func TestSvelteKitsRefusalNamesTheConfigTheAppHas(t *testing.T) {
+	_, err := buildplan.Detect(repo(js(`{"scripts":{"build":"vite build"},"devDependencies":{"@sveltejs/kit":"^2","@sveltejs/adapter-auto":"^7","vite":"^8"}}`,
+		"vite.config.ts", "import adapter from '@sveltejs/adapter-auto';\nexport default defineConfig({ plugins: [sveltekit({ adapter: adapter() })] });\n")), buildplan.Settings{})
+	if err == nil || !strings.Contains(err.Error(), "set it in vite.config.ts") {
+		t.Fatalf("%v", err)
+	}
+}
