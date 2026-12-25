@@ -334,6 +334,9 @@ func TestASettingSaysItsAStaticSite(t *testing.T) {
 		if err != nil || p.Kind != buildplan.Static || p.Artifact != "dist/client" || p.Run != "" || !strings.Contains(p.Command, "npm run build") {
 			t.Errorf("%s: %+v %v", name, p, err)
 		}
+		if name == "TanStack Start without Nitro" {
+			continue // srvx starts it
+		}
 		if _, err := buildplan.Detect(repo(files), buildplan.Settings{}); err == nil {
 			t.Errorf("%s: detected as a server with nothing to start", name)
 		}

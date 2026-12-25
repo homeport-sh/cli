@@ -617,7 +617,8 @@ func (r reader) js(p *Plan, cfg fileConfig, s Settings, runtime, runtimeFrom str
 	}
 	var env map[string]string
 	entry, binName := "", ""
-	main := "" // entry, when it's package.json's main
+	main := ""   // entry, when it's package.json's main
+	server := "" // TanStack Start's request handler, when srvx serves it (bySrvx)
 	var args, flags []string
 	if pr != nil {
 		name, layout, env, entry = pr.name, pr.layout, pr.env, pr.entry
@@ -637,6 +638,13 @@ func (r reader) js(p *Plan, cfg fileConfig, s Settings, runtime, runtimeFrom str
 				return errors.New("Astro's node adapter is in middleware mode, which needs a server of yours to run it: set mode: 'standalone' in " + f)
 			}
 		}
+	case settingsRun == "" && cfg.Run == "" && bySrvx(pr, pkg, deps, st):
+		server = "dist/server/server.js"
+		if deps["@rsbuild/core"] {
+			server = "dist/server/index.js"
+		}
+		// -s is from the server's folder
+		entry, args = srvxFile, []string{"--prod", "-s", "../client", server}
 	case errors.Is(stErr, errEnv) && settingsRun == "" && cfg.Run == "":
 		return fmt.Errorf("the start script (%s) sets %s before its command: set %s as an environment variable of the app instead, and drop it from the script",
 			st.says, strings.Join(st.vars, ", "), map[bool]string{true: "them", false: "it"}[len(st.vars) > 1])
@@ -664,11 +672,6 @@ func (r reader) js(p *Plan, cfg fileConfig, s Settings, runtime, runtimeFrom str
 		case errors.Is(stErr, errShell):
 			return fmt.Errorf("the start script (%s) needs a shell, which the sandbox doesn't have: set a start command - args to %s, like `%s` - "+
 				"and run anything before it (migrations) as the release command", st.says, rt, runArgs(rt, "server.js", nil, nil))
-		case pr != nil && pr.name == "TanStack Start":
-			// TanStack's hosting guide: Node, Bun and the rest follow Nitro's
-			return fmt.Errorf("TanStack Start's build without Nitro is dist/server/server.js, a request handler with no server: " +
-				"run npm install nitro (or your package manager's add), then add nitro() from 'nitro/vite' to vite.config's plugins - " +
-				"nitro({ preset: 'bun' }) to run on Bun - and homeport runs Nitro's .output/server/index.mjs. Or add a start script that serves it")
 		case pr != nil && pr.name == "Express" && deps["vite"] && !deps["@sveltejs/kit"]:
 			return r.viteBesideExpress(p, pkg, pmName)
 		case pr != nil:
@@ -774,6 +777,16 @@ func (r reader) js(p *Plan, cfg fileConfig, s Settings, runtime, runtimeFrom str
 		p.assemble = join(`{ [ -f `+main+` ] || [ -f `+main+`.js ] || [ -f `+strings.TrimSuffix(main, ".js")+`.ts ] || [ -d `+main+` ] || { echo "homeport: package.json's main is `+main+`, which isn't there: `+
 			`set main to the file that starts the app, or add a start script (like `+rt+` server.js)" >&2; exit 1; }; }`, p.assemble)
 	}
+	if server != "" {
+		// another platform's plugin builds something else, and an older
+		// TanStack Start has no srvx, or one without a command
+		has := "[ -f " + srvxFile + " ]"
+		if r.ws != nil {
+			has = "{ " + has + " || [ -f " + r.ws.up + "/" + srvxFile + " ]; }"
+		}
+		p.assemble = join(`{ [ -f `+server+` ] || { echo "homeport: the build made no `+server+`, TanStack Start's own server: `+nitroHelp+`" >&2; exit 1; }; }`,
+			`{ `+has+` || { echo "homeport: this TanStack Start is too old to start on its own: update it, or `+nitroHelp+`" >&2; exit 1; }; }`, p.assemble)
+	}
 	if kind, dir := publicTree(pr, layout, entry, binName, args, r.ws); kind != "" {
 		p.assemble = join(p.assemble, prerendered(kind, dir, settingsRun != "" || cfg.Run != ""))
 	}
@@ -789,6 +802,9 @@ func (r reader) js(p *Plan, cfg fileConfig, s Settings, runtime, runtimeFrom str
 		p.Run = runArgs(rt, entry, flags, args)
 	}
 	p.Assets = r.frameworkAssets(pr, false)
+	if server != "" {
+		p.Assets = planAssets("dist/client/assets", "/assets")
+	}
 	return nil
 }
 
@@ -879,6 +895,27 @@ func cmpOr(a, b string) string {
 
 func join(parts ...string) string {
 	return strings.Join(slices.DeleteFunc(parts, func(s string) bool { return s == "" }), " && ")
+}
+
+// srvxFile is srvx's command, in a flat node_modules (every install's here).
+const srvxFile = "node_modules/srvx/bin/srvx.mjs"
+
+const nitroHelp = "install nitro and add nitro() from nitro/vite to the plugins in vite.config, or add a start script that serves what it built"
+
+// bySrvx: a TanStack Start app with no Nitro and no server of its own: its
+// build is a request handler, which srvx, a dependency of TanStack Start,
+// serves. The Solid starter's start script names the output of a Nitro it
+// doesn't have.
+func bySrvx(pr *preset, pkg pkgJSON, deps map[string]bool, st start) bool {
+	if pr == nil || pr.name != "TanStack Start" || pr.layout != "app" {
+		return false
+	}
+	for d := range deps {
+		if strings.Contains(d, "nitro") { // @tanstack/nitro-v2-vite-plugin
+			return false
+		}
+	}
+	return pkg.Scripts["start"] == "" && st.file == "" || strings.HasPrefix(clean(st.file), ".output/")
 }
 
 // mainFile is the file an app with no start script starts: package.json's
@@ -1612,11 +1649,12 @@ func assemble(layout string, m pm, rt, bin string, sums map[string]string, binNa
 			// a package's command: its file, found through node_modules/.bin,
 			// run as the main module on Node (Module.runMain: a CommonJS bin
 			// reading require.main finds itself); Bun has no working
-			// runMain, so there it's imported
+			// runMain, so there it's required - imported, when it awaits at
+			// its top (srvx): said by the message, as Bun 1.4 sets no code
 			steps = append(steps,
 				"{ t=$(readlink -f node_modules/.bin/"+binName+") && [ -f \"$t\" ] || { echo 'homeport: the start script runs "+binName+", which is in no production dependency' >&2; exit 1; }; }",
 				"t=${t#\"$(pwd -P)\"/}",
-				`printf 'import Module, { createRequire } from "node:module";\nprocess.argv[1] = new URL("../%s", import.meta.url).pathname;\nif (typeof Bun === "undefined") Module.runMain();\nelse { Bun.main = process.argv[1]; createRequire(process.argv[1])(process.argv[1]); }\n' "$t" > `+b+"/.homeport/start.mjs")
+				`printf 'import Module, { createRequire } from "node:module";\nprocess.argv[1] = new URL("../%s", import.meta.url).pathname;\nif (typeof Bun === "undefined") Module.runMain();\nelse { Bun.main = process.argv[1]; try { createRequire(process.argv[1])(process.argv[1]); } catch (e) { if (!String(e).includes("require() async module")) throw e; await import(process.argv[1]); } }\n' "$t" > `+b+"/.homeport/start.mjs")
 		}
 		if w != nil {
 			// what the workspace hoisted to its root, under the member's own
