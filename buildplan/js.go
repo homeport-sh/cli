@@ -505,11 +505,8 @@ func (r reader) js(p *Plan, cfg fileConfig, s Settings, runtime, runtimeFrom str
 		return errors.New("svelte-smol isn't supported: SvelteKit's own Bun adapter compiles an app - use @sveltejs/adapter-bun with buildOptions.compile")
 	}
 	// adapter-auto, the starter's, uses the adapter of the host it's on
-	// (svelteAuto) - unless the app is a site, or starts a server of its own
+	// (svelteAuto) - unless the app is a site
 	auto := slices.Equal(svelteAdapters, []string{"@sveltejs/adapter-auto"}) && s.Kind == "" && s.Output == "" && cfg.Static == "" && cfg.Build.Artifact == ""
-	if own, err := parseStart(pkg.Scripts, "start", 0); err == nil && own.file != "" && !strings.HasPrefix(clean(own.file)+"/", "build/") {
-		auto = false
-	}
 	var pr *preset
 	for _, c := range presets {
 		if auto {
@@ -636,10 +633,11 @@ func (r reader) js(p *Plan, cfg fileConfig, s Settings, runtime, runtimeFrom str
 	if pr != nil {
 		name, layout, env, entry = pr.name, pr.layout, pr.env, pr.entry
 	}
+	own := pr != nil && pr.name == "SvelteKit" && stFrom == "start script" && r.svelteOwnServer(pr, st, stErr)
 	switch {
 	case pr != nil && pr.layout != "app":
 		// the framework's own output has its own entry
-	case pr != nil && pr.name == "SvelteKit":
+	case pr != nil && pr.name == "SvelteKit" && !own:
 		// the adapter's out: in svelte.config.js, or (SvelteKit 3) in the
 		// sveltekit() plugin's options in the Vite config
 		if m := adapterOutRe.FindSubmatch(r.svelteAdapterCall(pr)); m != nil && relPath(string(m[1])) {
@@ -776,11 +774,15 @@ func (r reader) js(p *Plan, cfg fileConfig, s Settings, runtime, runtimeFrom str
 	if pr != nil && pr.name == "SvelteKit" && entry != "" && binName == "" && settingsRun == "" && cfg.Run == "" {
 		// what it starts is the adapter's: missing, the build fails here,
 		// not the deploy
+		file := "[ -f " + entry + " ]"
 		why := "the build made no " + entry + " - is the adapter in the config the one installed, and its out this?"
-		if auto {
+		if own {
+			file = "[ -e " + entry + " ] || [ -e " + entry + ".js ]"
+			why = "the start script runs " + entry + ": there is no such file after the build"
+		} else if auto {
 			why = "adapter-auto made no server (" + entry + "): " + r.svelteAdapterHelp()
 		}
-		p.assemble = join(`{ [ -f `+entry+` ] || { echo 'homeport: `+why+`' >&2; exit 1; }; }`, p.assemble)
+		p.assemble = join(`{ `+file+` || { echo 'homeport: `+why+`' >&2; exit 1; }; }`, p.assemble)
 	}
 	if main != "" && relPath(main) && settingsRun == "" && cfg.Run == "" && !r.runs(main) {
 		// not there as pushed: the build made it, or the build says so,
@@ -799,7 +801,7 @@ func (r reader) js(p *Plan, cfg fileConfig, s Settings, runtime, runtimeFrom str
 			`{ `+has+` || { echo "homeport: this TanStack Start is too old to start on its own: update it, or `+nitroHelp+`" >&2; exit 1; }; }`, p.assemble)
 	}
 	if kind, dir := publicTree(pr, layout, entry, binName, args, r.ws); kind != "" {
-		p.assemble = join(p.assemble, prerendered(kind, dir, settingsRun != "" || cfg.Run != ""))
+		p.assemble = join(p.assemble, prerendered(kind, dir, settingsRun != "" || cfg.Run != "" || own))
 	}
 	p.Command = join(build, p.assemble)
 	if binName != "" {
@@ -1091,6 +1093,24 @@ func (r reader) nitroInline(framework string) error {
 // adapter-node its SvelteKit goes with, unless the app has one. Set while
 // the app builds, never when it runs.
 const svelteAuto = "GCP_BUILDPACKS=1"
+
+// svelteOwnServer: the start script runs a server of the app's own, around
+// the adapter's handler: a file outside the adapter's out, or one of the
+// app's given to a package's command (tsx server.ts). Not vite's preview, nor
+// a script that needs a shell, whose adapter's server runs.
+func (r reader) svelteOwnServer(pr *preset, st start, stErr error) bool {
+	if stErr != nil && !errors.Is(stErr, errEnv) {
+		return false
+	}
+	if st.file == "" {
+		return st.bin != "" && st.bin != "vite" && slices.ContainsFunc(st.args, func(a string) bool { return entryFileRe.MatchString(a) && relPath(a) && r.exists(clean(a)) })
+	}
+	out := "build"
+	if m := adapterOutRe.FindSubmatch(r.svelteAdapterCall(pr)); m != nil {
+		out = clean(string(m[1]))
+	}
+	return !strings.HasPrefix(clean(st.file)+"/", out+"/")
+}
 
 // svelteAdapterHelp: which adapter to install, and the config to set it in
 // (new projects have it in vite.config, with no svelte.config.js).
