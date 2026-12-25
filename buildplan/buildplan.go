@@ -285,23 +285,23 @@ type Process struct {
 // phpReleases are the PHP lines homeport runs, oldest first: each one in
 // security support (php.net/supported-versions), at its latest release, on
 // its own FrankenPHP base (images/frankenphp in homeport's repository): a
-// static FrankenPHP 1.14.2 with that PHP and the standard extensions, built
+// static FrankenPHP 1.14.3 with that PHP and the standard extensions, built
 // once, that bundles ship (frankenphp-bundle); composer, and Bun 1.5.0 for
 // front-end assets. A Laravel bundle's php.ini has opcache skip timestamp
 // checks and keep what it compiles, in the release's storage/, across
 // wakes. An app runs on the newest line its composer.json and composer.lock
 // allow (php.go). Pinned by digest: a tag can be pushed again.
 var phpReleases = []phpRelease{
-	{"8.3.38", "sha256:bbc9b1ce29d83b032ccc8cc283244df661c89e720ac6593f379cf8534e9f0f66"},
-	{"8.4.29", "sha256:d51039209024795db8ed6200616369680a04f09e1cca8bab6a51e14548d521ef"},
-	{"8.5.14", "sha256:ec213d46f78bb028338cf5d3b2df41ba4c93df3f224f5891ed4757e942e29f70"},
+	{"8.3.38", "sha256:8eddf067b326f731530e91d0a2192ae0a423bec4e2aba5a64bce5fdbd6265d0e"},
+	{"8.4.29", "sha256:642f78545a1e303045915c0f3096888cfcd9aa83c23d3edbe9a6123a7af6004e"},
+	{"8.5.14", "sha256:22698d1c98720778371e7d3bd34670df4872145389d7e9dc12c45361f34b14d8"},
 }
 
 type phpRelease struct{ Version, Digest string }
 
 // frankenPHPTag is the rest of a FrankenPHP base's tag, after its PHP line:
 // FrankenPHP's version and Bun's
-const frankenPHPTag = "1.14.2-bun1.5.0"
+const frankenPHPTag = "1.14.3-bun1.5.0"
 
 // PHPVersions are the PHP lines homeport runs (8.5), oldest first.
 var PHPVersions = func() (v []string) {
