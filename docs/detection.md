@@ -784,7 +784,7 @@ and its warning names the variables to set yourself.
 
 ## Python apps
 
-Django, FastAPI and Flask apps ship as a **bundle whose `bin` is the
+Django, FastAPI, Flask and Streamlit apps ship as a **bundle whose `bin` is the
 interpreter**: python-build-standalone's CPython, pinned by sha256, with the
 standard library and the app's dependencies in `lib/python3.X/` beside it.
 There's no virtualenv: the release is a whole Python wherever it runs. The
@@ -811,6 +811,7 @@ ships.
 | Django | `manage.py` and `django` | `-m gunicorn --bind 0.0.0.0:$PORT -c .homeport/gunicorn.conf.py <project>.wsgi`; with uvicorn and no gunicorn, `-m uvicorn ... <project>.asgi:application` | `manage.py migrate --noinput` |
 | FastAPI | `fastapi`, and `app = FastAPI(` at the top of `main.py`, `app.py`, `app/main.py`, ... | `-m uvicorn --host 0.0.0.0 --port $PORT main:app` | `-m alembic upgrade head`, with `alembic.ini` and `alembic` |
 | Flask | `flask`, and `app = Flask(` in the same files or `wsgi.py` | `-m gunicorn --bind 0.0.0.0:$PORT -c .homeport/gunicorn.conf.py app:app` | the same, for Alembic (Flask-Migrate) |
+| Streamlit | `streamlit`, and `import streamlit` in `streamlit_app.py`, `app.py`, `main.py`, `Home.py` or `src/streamlit_app.py` | `-m streamlit run <file> --server.port $PORT --server.address 0.0.0.0 ...` | the same, for Alembic |
 | anything else | `pyproject.toml` or `requirements.txt` | set it: args to python, like `-m myapp` | none |
 
 When the app's dependencies have no gunicorn or uvicorn, the build installs
