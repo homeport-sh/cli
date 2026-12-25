@@ -59,6 +59,7 @@ type fakeAPI struct {
 	reason   string
 	steps    []string // the deploy's statuses, poll by poll
 	detail   string
+	hint     string
 	buildGet int
 
 	tokenNames []string          // tokens made for CI, by name
@@ -453,7 +454,7 @@ func (f *fakeAPI) serve(w http.ResponseWriter, r *http.Request) {
 		if len(f.steps) > 1 {
 			f.steps = f.steps[1:]
 		}
-		f.write(w, 200, map[string]any{"ID": "d1", "Status": s, "Detail": f.detail})
+		f.write(w, 200, map[string]any{"ID": "d1", "Status": s, "Detail": f.detail, "Hint": f.hint})
 	default:
 		f.t.Errorf("unexpected %s %s", r.Method, p)
 		w.WriteHeader(404)
@@ -946,6 +947,35 @@ func TestDeployExitCodes(t *testing.T) {
 		if code := h.run("deploy"); code != c.code || !strings.Contains(h.said(), c.says) {
 			t.Errorf("%s: %d, want %d; said %s", c.name, code, c.code, h.said())
 		}
+	}
+}
+
+// What to do about a deploy that failed is said last, where it's read: a
+// failure's own lines may run long.
+func TestDeploySaysWhatToDo(t *testing.T) {
+	f := newFakeAPI(t)
+	h := newHarness(t, f)
+	h.login(t)
+	project(t, h)
+	f.steps, f.detail = []string{"deploying", "failed"}, "release hook failed"
+	f.hint = "homeport added Postgres: deploy again to use it"
+	if code := h.run("deploy"); code != exitDeployFailed || !strings.HasSuffix(strings.TrimSpace(h.said()), "Hint: "+f.hint) {
+		t.Errorf("a failed deploy: %d, said %s", code, h.said())
+	}
+	cs := mcpSession(t, h, &person{})
+	if text, _ := callTool(t, cs, "deploy_status", map[string]any{"team": "alice", "build": "b1"}); !strings.Contains(text, f.hint) {
+		t.Errorf("an assistant isn't told: %s", text)
+	}
+}
+
+func TestLiveDeploySaysItsHint(t *testing.T) {
+	f := newFakeAPI(t)
+	h := newHarness(t, f)
+	h.login(t)
+	project(t, h)
+	f.hint = "its processes don't run on Free"
+	if code := h.run("deploy"); code != 0 || !strings.HasSuffix(strings.TrimSpace(h.said()), "Hint: "+f.hint) {
+		t.Errorf("a live deploy: %d, said %s", code, h.said())
 	}
 }
 
