@@ -504,8 +504,18 @@ func (r reader) js(p *Plan, cfg fileConfig, s Settings, runtime, runtimeFrom str
 	if slices.Contains(svelteAdapters, "@orochibraru/svelte-smol") {
 		return errors.New("svelte-smol isn't supported: SvelteKit's own Bun adapter compiles an app - use @sveltejs/adapter-bun with buildOptions.compile")
 	}
+	// adapter-auto, the starter's, uses the adapter of the host it's on
+	// (svelteAuto) - unless the app is a site
+	auto := slices.Equal(svelteAdapters, []string{"@sveltejs/adapter-auto"}) && s.Kind == "" && s.Output == "" && cfg.Static == "" && cfg.Build.Artifact == ""
 	var pr *preset
 	for _, c := range presets {
+		if auto {
+			if c.deps[0] == "@sveltejs/adapter-node" {
+				pr = &c.p
+				break
+			}
+			continue
+		}
 		if c.p.name == "SvelteKit" {
 			if len(svelteAdapters) > 0 && !slices.Contains(svelteAdapters, c.deps[0]) {
 				continue
@@ -617,14 +627,17 @@ func (r reader) js(p *Plan, cfg fileConfig, s Settings, runtime, runtimeFrom str
 	}
 	var env map[string]string
 	entry, binName := "", ""
+	main := ""   // entry, when it's package.json's main
+	server := "" // TanStack Start's request handler, when srvx serves it (bySrvx)
 	var args, flags []string
 	if pr != nil {
 		name, layout, env, entry = pr.name, pr.layout, pr.env, pr.entry
 	}
+	own := pr != nil && pr.name == "SvelteKit" && stFrom == "start script" && r.svelteOwnServer(pr, st, stErr)
 	switch {
 	case pr != nil && pr.layout != "app":
 		// the framework's own output has its own entry
-	case pr != nil && pr.name == "SvelteKit":
+	case pr != nil && pr.name == "SvelteKit" && !own:
 		// the adapter's out: in svelte.config.js, or (SvelteKit 3) in the
 		// sveltekit() plugin's options in the Vite config
 		if m := adapterOutRe.FindSubmatch(r.svelteAdapterCall(pr)); m != nil && relPath(string(m[1])) {
@@ -636,6 +649,13 @@ func (r reader) js(p *Plan, cfg fileConfig, s Settings, runtime, runtimeFrom str
 				return errors.New("Astro's node adapter is in middleware mode, which needs a server of yours to run it: set mode: 'standalone' in " + f)
 			}
 		}
+	case settingsRun == "" && cfg.Run == "" && bySrvx(pr, pkg, deps, st):
+		server = "dist/server/server.js"
+		if deps["@rsbuild/core"] {
+			server = "dist/server/index.js"
+		}
+		// -s is from the server's folder
+		entry, args = srvxFile, []string{"--prod", "-s", "../client", server}
 	case errors.Is(stErr, errEnv) && settingsRun == "" && cfg.Run == "":
 		return fmt.Errorf("the start script (%s) sets %s before its command: set %s as an environment variable of the app instead, and drop it from the script",
 			st.says, strings.Join(st.vars, ", "), map[bool]string{true: "them", false: "it"}[len(st.vars) > 1])
@@ -650,8 +670,10 @@ func (r reader) js(p *Plan, cfg fileConfig, s Settings, runtime, runtimeFrom str
 	case pr != nil && pr.entry != "":
 	case rt == "bun" && (pkg.Module != "" || pkg.Main != ""):
 		entry = cmpOr(pkg.Module, pkg.Main)
-	case pkg.Main != "":
-		entry = pkg.Main
+		main = entry
+	default:
+		entry = r.mainFile(pkg, pr, cfg.Build.Command)
+		main = entry
 	}
 	if entry == "" && binName == "" && settingsRun == "" && cfg.Run == "" {
 		switch {
@@ -661,19 +683,13 @@ func (r reader) js(p *Plan, cfg fileConfig, s Settings, runtime, runtimeFrom str
 		case errors.Is(stErr, errShell):
 			return fmt.Errorf("the start script (%s) needs a shell, which the sandbox doesn't have: set a start command - args to %s, like `%s` - "+
 				"and run anything before it (migrations) as the release command", st.says, rt, runArgs(rt, "server.js", nil, nil))
-		case pr != nil && pr.name == "TanStack Start":
-			// TanStack's hosting guide: Node, Bun and the rest follow Nitro's
-			return fmt.Errorf("TanStack Start's build without Nitro is dist/server/server.js, a request handler with no server: " +
-				"run npm install nitro (or your package manager's add), then add nitro() from 'nitro/vite' to vite.config's plugins - " +
-				"nitro({ preset: 'bun' }) to run on Bun - and homeport runs Nitro's .output/server/index.mjs. Or add a start script that serves it")
 		case pr != nil && pr.name == "Express" && deps["vite"] && !deps["@sveltejs/kit"]:
 			return r.viteBesideExpress(p, pkg, pmName)
 		case pr != nil:
 			return fmt.Errorf("can't tell how this %s app starts: add a start script (like `%s server.js`), or set a start command", pr.name, rt)
 		case deps["@sveltejs/kit"]:
-			// adapter-auto, or none: it builds nothing that serves here
-			return errors.New("SvelteKit's adapter-auto can't pick a server here: install @sveltejs/adapter-node " +
-				"(or adapter-bun, or adapter-static for a static site) and set it in svelte.config.js")
+			// no adapter: it builds nothing that serves
+			return errors.New("this SvelteKit app has no adapter to build a server with: " + r.svelteAdapterHelp())
 		}
 		// nothing says it's a server: its api/ folder's handlers, else a
 		// guess, as before - a binary its build makes, else a site folder
@@ -743,6 +759,9 @@ func (r reader) js(p *Plan, cfg fileConfig, s Settings, runtime, runtimeFrom str
 	if build == "" && layout != "app" {
 		return fmt.Errorf("%s needs a build: package.json has no build script", name)
 	}
+	if auto && build != "" {
+		build = join("export "+svelteAuto, build, "unset GCP_BUILDPACKS")
+	}
 	keepMaps := slices.Contains(flags, "--enable-source-maps")
 	bin, sums := "/usr/local/bin/node", nodeSum(nodeV)
 	if rt == "bun" {
@@ -755,10 +774,34 @@ func (r reader) js(p *Plan, cfg fileConfig, s Settings, runtime, runtimeFrom str
 	if pr != nil && pr.name == "SvelteKit" && entry != "" && binName == "" && settingsRun == "" && cfg.Run == "" {
 		// what it starts is the adapter's: missing, the build fails here,
 		// not the deploy
-		p.assemble = join(`{ [ -f `+entry+` ] || { echo 'homeport: the build made no `+entry+` - is the adapter in the config the one installed, and its out this?' >&2; exit 1; }; }`, p.assemble)
+		file := "[ -f " + entry + " ]"
+		why := "the build made no " + entry + " - is the adapter in the config the one installed, and its out this?"
+		if own {
+			file = "[ -e " + entry + " ] || [ -e " + entry + ".js ]"
+			why = "the start script runs " + entry + ": there is no such file after the build"
+		} else if auto {
+			why = "adapter-auto made no server (" + entry + "): " + r.svelteAdapterHelp()
+		}
+		p.assemble = join(`{ `+file+` || { echo 'homeport: `+why+`' >&2; exit 1; }; }`, p.assemble)
+	}
+	if main != "" && relPath(main) && settingsRun == "" && cfg.Run == "" && !r.runs(main) {
+		// not there as pushed: the build made it, or the build says so,
+		// before a deploy fails on it
+		p.assemble = join(`{ [ -f `+main+` ] || [ -f `+main+`.js ] || [ -f `+strings.TrimSuffix(main, ".js")+`.ts ] || [ -d `+main+` ] || { echo "homeport: package.json's main is `+main+`, which isn't there: `+
+			`set main to the file that starts the app, or add a start script (like `+rt+` server.js)" >&2; exit 1; }; }`, p.assemble)
+	}
+	if server != "" {
+		// another platform's plugin builds something else, and an older
+		// TanStack Start has no srvx, or one without a command
+		has := "[ -f " + srvxFile + " ]"
+		if r.ws != nil {
+			has = "{ " + has + " || [ -f " + r.ws.up + "/" + srvxFile + " ]; }"
+		}
+		p.assemble = join(`{ [ -f `+server+` ] || { echo "homeport: the build made no `+server+`, TanStack Start's own server: `+nitroHelp+`" >&2; exit 1; }; }`,
+			`{ `+has+` || { echo "homeport: this TanStack Start is too old to start on its own: update it, or `+nitroHelp+`" >&2; exit 1; }; }`, p.assemble)
 	}
 	if kind, dir := publicTree(pr, layout, entry, binName, args, r.ws); kind != "" {
-		p.assemble = join(p.assemble, prerendered(kind, dir, settingsRun != "" || cfg.Run != ""))
+		p.assemble = join(p.assemble, prerendered(kind, dir, settingsRun != "" || cfg.Run != "" || own))
 	}
 	p.Command = join(build, p.assemble)
 	if binName != "" {
@@ -772,6 +815,9 @@ func (r reader) js(p *Plan, cfg fileConfig, s Settings, runtime, runtimeFrom str
 		p.Run = runArgs(rt, entry, flags, args)
 	}
 	p.Assets = r.frameworkAssets(pr, false)
+	if server != "" {
+		p.Assets = planAssets("dist/client/assets", "/assets")
+	}
 	return nil
 }
 
@@ -862,6 +908,54 @@ func cmpOr(a, b string) string {
 
 func join(parts ...string) string {
 	return strings.Join(slices.DeleteFunc(parts, func(s string) bool { return s == "" }), " && ")
+}
+
+// srvxFile is srvx's command, in a flat node_modules (every install's here).
+const srvxFile = "node_modules/srvx/bin/srvx.mjs"
+
+const nitroHelp = "install nitro and add nitro() from nitro/vite to the plugins in vite.config, or add a start script that serves what it built"
+
+// bySrvx: a TanStack Start app with no Nitro and no server of its own: its
+// build is a request handler, which srvx, a dependency of TanStack Start,
+// serves. The Solid starter's start script names the output of a Nitro it
+// doesn't have.
+func bySrvx(pr *preset, pkg pkgJSON, deps map[string]bool, st start) bool {
+	if pr == nil || pr.name != "TanStack Start" || pr.layout != "app" {
+		return false
+	}
+	for d := range deps {
+		if strings.Contains(d, "nitro") { // @tanstack/nitro-v2-vite-plugin
+			return false
+		}
+	}
+	return pkg.Scripts["start"] == "" && st.file == "" || strings.HasPrefix(clean(st.file), ".output/")
+}
+
+// mainFile is the file an app with no start script starts: package.json's
+// main, or - when that isn't there and nothing builds it (npm init writes
+// index.js whatever the file is) - the one that is, of those a server's
+// guides name. A web framework's app needs no main to say so. "" when
+// nothing says.
+func (r reader) mainFile(pkg pkgJSON, pr *preset, build string) string {
+	if pkg.Main == "" && pr == nil {
+		return ""
+	}
+	if build != "" || pkg.Scripts[r.buildScript()] != "" || pkg.Main != "" && r.runs(pkg.Main) {
+		return pkg.Main
+	}
+	for _, f := range []string{"server.js", "app.js", "index.js"} {
+		if r.exists(f) {
+			return f
+		}
+	}
+	return pkg.Main
+}
+
+// runs: name is a file the runtime starts, as pushed - itself, without its
+// extension (Bun's .ts too), or a folder's index; to Bun a .js that isn't
+// there is the .ts that is (Elysia's starter).
+func (r reader) runs(name string) bool {
+	return r.exists(strings.TrimSuffix(name, ".js")+".ts") || r.exists(name) || r.exists(name+".js") || r.exists(path.Join(name, "index.js")) || r.exists(path.Join(name, "index.ts"))
 }
 
 // runArgs: the args to the bundle's bin - the runtime - that start entry,
@@ -992,6 +1086,43 @@ func (r reader) nitroInline(framework string) error {
 	}
 	return fmt.Errorf("the build compiles Nitro's server (.output/server/index.mjs), which serves its public assets from beside it, and a binary has nothing beside it: "+
 		"set serveStatic: 'inline' in %s, so they're in the binary", where)
+}
+
+// svelteAuto is what adapter-auto knows Google Cloud Run by: a container
+// that runs adapter-node's server, as homeport does. It installs the
+// adapter-node its SvelteKit goes with, unless the app has one. Set while
+// the app builds, never when it runs.
+const svelteAuto = "GCP_BUILDPACKS=1"
+
+// svelteOwnServer: the start script runs a server of the app's own, around
+// the adapter's handler: a file outside the adapter's out, or one of the
+// app's given to a package's command (tsx server.ts). Not vite's preview, nor
+// a script that needs a shell, whose adapter's server runs.
+func (r reader) svelteOwnServer(pr *preset, st start, stErr error) bool {
+	if stErr != nil && !errors.Is(stErr, errEnv) {
+		return false
+	}
+	if st.file == "" {
+		return st.bin != "" && st.bin != "vite" && slices.ContainsFunc(st.args, func(a string) bool { return entryFileRe.MatchString(a) && relPath(a) && r.exists(clean(a)) })
+	}
+	out := "build"
+	if m := adapterOutRe.FindSubmatch(r.svelteAdapterCall(pr)); m != nil {
+		out = clean(string(m[1]))
+	}
+	return !strings.HasPrefix(clean(st.file)+"/", out+"/")
+}
+
+// svelteAdapterHelp: which adapter to install, and the config to set it in
+// (new projects have it in vite.config, with no svelte.config.js).
+func (r reader) svelteAdapterHelp() string {
+	f := svelteConfigs[0]
+	for _, c := range svelteConfigs {
+		if r.exists(c) {
+			f = c
+			break
+		}
+	}
+	return "install @sveltejs/adapter-node (or adapter-bun, or adapter-static for a static site) and set it in " + f
 }
 
 var svelteAdapterImportRe = regexp.MustCompile("\\bfrom\\s*['\"`](@sveltejs/adapter-[a-z0-9-]+|@orochibraru/svelte-smol)['\"`]")
@@ -1568,11 +1699,12 @@ func assemble(layout string, m pm, rt, bin string, sums map[string]string, binNa
 			// a package's command: its file, found through node_modules/.bin,
 			// run as the main module on Node (Module.runMain: a CommonJS bin
 			// reading require.main finds itself); Bun has no working
-			// runMain, so there it's imported
+			// runMain, so there it's required - imported, when it awaits at
+			// its top (srvx): said by the message, as Bun 1.4 sets no code
 			steps = append(steps,
 				"{ t=$(readlink -f node_modules/.bin/"+binName+") && [ -f \"$t\" ] || { echo 'homeport: the start script runs "+binName+", which is in no production dependency' >&2; exit 1; }; }",
 				"t=${t#\"$(pwd -P)\"/}",
-				`printf 'import Module, { createRequire } from "node:module";\nprocess.argv[1] = new URL("../%s", import.meta.url).pathname;\nif (typeof Bun === "undefined") Module.runMain();\nelse { Bun.main = process.argv[1]; createRequire(process.argv[1])(process.argv[1]); }\n' "$t" > `+b+"/.homeport/start.mjs")
+				`printf 'import Module, { createRequire } from "node:module";\nprocess.argv[1] = new URL("../%s", import.meta.url).pathname;\nif (typeof Bun === "undefined") Module.runMain();\nelse { Bun.main = process.argv[1]; try { createRequire(process.argv[1])(process.argv[1]); } catch (e) { if (!String(e).includes("require() async module")) throw e; await import(process.argv[1]); } }\n' "$t" > `+b+"/.homeport/start.mjs")
 		}
 		if w != nil {
 			// what the workspace hoisted to its root, under the member's own

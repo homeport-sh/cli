@@ -1,6 +1,10 @@
 package buildplan_test
 
 import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -55,25 +59,57 @@ func TestTanStackStartShipsNitrosOutput(t *testing.T) {
 	}
 }
 
-// Without Nitro and without a start script - how the official starter
-// comes - the build's dist/server/server.js is a request handler with no
-// server: refused, with the fix TanStack's hosting guide gives (Nitro, its
-// bun preset for Bun). A start script that serves it still runs.
-func TestTanStackStartWithoutNitroOrAStartScriptIsRefused(t *testing.T) {
-	for name, files := range map[string]map[string]string{
-		"React, npm":      js(`{"scripts":{"build":"vite build","dev":"vite dev --port 3000","preview":"vite preview"},"dependencies":{"@tanstack/react-start":"1.168.61","react":"^19"},"devDependencies":{"vite":"^8"}}`),
-		"Solid, bun.lock": js(`{"scripts":{"build":"vite build"},"dependencies":{"@tanstack/solid-start":"^1","solid-js":"^1.9"},"devDependencies":{"vite":"^8"}}`, "bun.lock", "{}"),
+// Without Nitro - how the official starter comes, unless its person picks a
+// deployment adapter - the build's dist/server/server.js is a request
+// handler with no server: srvx, which TanStack Start brings, serves it and
+// dist/client beside it, as TanStack's hosting guide does.
+func TestTanStackStartWithoutNitroIsServedBySrvx(t *testing.T) {
+	const srvx = " node_modules/srvx/bin/srvx.mjs --prod -s ../client dist/server/"
+	for name, c := range map[string]struct {
+		files map[string]string
+		run   string
+	}{
+		"React, npm": {js(`{"scripts":{"build":"vite build","dev":"vite dev --port 3000","preview":"vite preview"},"dependencies":{"@tanstack/react-start":"1.170.3","react":"^19"},"devDependencies":{"vite":"^8"}}`),
+			"--import ./.homeport/boot.mjs" + srvx + "server.js"},
+		"Solid, its starter's start script for a Nitro it doesn't have": {js(`{"scripts":{"build":"vite build","start":"node .output/server/index.mjs"},"dependencies":{"@tanstack/solid-start":"1.170.3"},"devDependencies":{"vite":"^8"}}`, "bun.lock", "{}"),
+			"--import ./.homeport/boot.mjs" + srvx + "server.js"},
+		"on Bun": {js(`{"scripts":{"build":"vite build"},"engines":{"bun":"1"},"dependencies":{"@tanstack/react-start":"1.170.3"}}`, "bun.lock", "{}"),
+			"--preload ./.homeport/boot.mjs" + srvx + "server.js"},
+		"Rsbuild": {js(`{"scripts":{"build":"rsbuild build"},"dependencies":{"@tanstack/react-start":"1.170.3"},"devDependencies":{"@rsbuild/core":"^2"}}`),
+			"--import ./.homeport/boot.mjs" + srvx + "index.js"},
+		"its own server": {js(`{"scripts":{"build":"vite build","start":"node server.js"},"dependencies":{"@tanstack/react-start":"1.170.3"}}`),
+			"--import ./.homeport/boot.mjs server.js"},
+		"Nitro 2's plugin": {js(`{"scripts":{"build":"vite build","start":"node .output/server/index.mjs"},"dependencies":{"@tanstack/react-start":"1.170.3","@tanstack/nitro-v2-vite-plugin":"^1"}}`),
+			"--import ./.homeport/boot.mjs .output/server/index.mjs"},
 	} {
-		_, err := buildplan.Detect(repo(files), buildplan.Settings{})
-		if err == nil {
-			t.Errorf("%s: not refused", name)
+		p := detect(t, c.files, buildplan.Settings{})
+		if p.Kind != buildplan.Bundle || p.Framework != "TanStack Start" || p.Run != c.run {
+			t.Errorf("%s: %+v", name, p)
+		}
+		if !strings.Contains(c.run, srvx) {
 			continue
 		}
-		for _, want := range []string{"dist/server/server.js", "install nitro", "nitro() from 'nitro/vite'", "nitro({ preset: 'bun' })", "start script"} {
-			if !strings.Contains(err.Error(), want) {
-				t.Errorf("%s: no %q in %v", name, want, err)
+		if want := []buildplan.PlanAsset{{From: "dist/client/assets", At: "/assets"}}; !reflect.DeepEqual(p.Assets, want) {
+			t.Errorf("%s: assets %+v", name, p.Assets)
+		}
+		// a build that makes no such server (another platform's plugin), or
+		// a TanStack Start older than its srvx: what to do
+		for _, says := range []string{"install nitro", "nitro() from nitro/vite", "start script"} {
+			if !strings.Contains(p.Command, says) {
+				t.Errorf("%s: no %q in %s", name, says, p.Command)
 			}
 		}
+	}
+	// a workspace's member: srvx is hoisted to the root's node_modules,
+	// which ships as the member's
+	p := detect(t, js(`{"private":true,"workspaces":["apps/*"]}`, "apps/web/package.json", `{"name":"web","scripts":{"build":"vite build"},"dependencies":{"@tanstack/react-start":"1.170.3"}}`), buildplan.Settings{Root: "apps/web"})
+	if !strings.Contains(p.Run, srvx) || !strings.Contains(p.Command, "[ -f ../../node_modules/srvx/bin/srvx.mjs ]") {
+		t.Errorf("a member: %+v", p)
+	}
+	// a start command is what runs
+	p = detect(t, js(`{"scripts":{"build":"vite build"},"dependencies":{"@tanstack/react-start":"1.170.3"}}`), buildplan.Settings{Run: "node server.js"})
+	if strings.Contains(p.Run+p.Command, "srvx") {
+		t.Errorf("%+v", p)
 	}
 }
 
@@ -125,5 +161,41 @@ func TestTanStackStartsCompiledNitroServerIsABinary(t *testing.T) {
 		"vite.config.ts", "export default defineConfig({ plugins: [tanstackStart(), nitro({ preset: 'bun', serveStatic: 'inline' })] })\n"), buildplan.Settings{})
 	if p.Kind != buildplan.Binary || p.Framework != "TanStack Start" || p.Artifact != "server" || p.Runtime != "bun" {
 		t.Fatalf("%+v", p)
+	}
+}
+
+// A command whose file awaits at its top can't be required on Bun: it's
+// imported (srvx, in a start script of their own).
+func TestACommandThatAwaitsAtItsTopRunsOnBunAndNode(t *testing.T) {
+	p := detect(t, js(`{"scripts":{"start":"srvx --prod server.js"},"engines":{"bun":"1"},"dependencies":{"srvx":"^1"}}`, "bun.lock", "{}"), buildplan.Settings{})
+	at := strings.Index(p.Command, "printf 'import Module")
+	if at < 0 {
+		t.Fatal(p.Command)
+	}
+	step := p.Command[at:]
+	step = strings.Replace(step[:strings.Index(step, "start.mjs")+len("start.mjs")], buildplan.BundleDir, ".", 1)
+	for _, rt := range []string{"node", "bun"} {
+		bin, err := exec.LookPath(rt)
+		if err != nil {
+			t.Logf("no %s here", rt)
+			continue
+		}
+		for file, body := range map[string]string{
+			"awaits.mjs": "await new Promise((r) => setTimeout(r, 5)); console.log('ran ' + process.argv[2]);\n",
+			"plain.cjs":  "console.log('ran ' + process.argv[2]);\n",
+		} {
+			dir := t.TempDir()
+			if err := os.MkdirAll(filepath.Join(dir, ".homeport"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(dir, file), []byte(body), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			cmd := exec.Command("sh", "-c", "t="+file+"; "+step+" && "+bin+" .homeport/start.mjs it")
+			cmd.Dir = dir
+			if out, err := cmd.CombinedOutput(); err != nil || string(out) != "ran it\n" {
+				t.Errorf("%s on %s: %v %s", file, rt, err, out)
+			}
+		}
 	}
 }
