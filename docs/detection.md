@@ -324,6 +324,10 @@ no source maps unless the app starts with `--enable-source-maps`. Its
   it's made to listen on every address instead, because nothing else in
   the sandbox can reach it. This covers `node:net` servers and, on Bun,
   its own `http` and `https` servers.
+- If the app's only server listens on `localhost` at a port of its own
+  (`listen({ port: 3000 })` in Fastify's getting started), it's opened at
+  that port to homeport too, which finds it there. An app with another
+  server that's reachable keeps its `localhost` one to itself.
 
 ### Binding
 
