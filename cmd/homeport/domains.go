@@ -52,9 +52,9 @@ func domainArg(pos []string) (string, error) {
 	if len(pos) != 1 {
 		return "", usageErr("%s", domainsUsage)
 	}
-	d := strings.TrimSuffix(strings.ToLower(strings.TrimSpace(pos[0])), ".")
-	if d == "" || strings.ContainsAny(d, "/:@?# \t") || strings.Contains(d, "..") {
-		return "", usageErr("%q isn't a domain: the name alone, as shop.example.com", pos[0])
+	d, err := cloud.DomainName(pos[0])
+	if err != nil {
+		return "", usageErr("%s", err)
 	}
 	return d, nil
 }

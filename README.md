@@ -252,6 +252,7 @@ Cursor (`~/.cursor/mcp.json`, or `.cursor/mcp.json` in a project):
 | `list_apps` | your teams, their apps and environments (reads) |
 | `deploy` | deploys **the folder `homeport mcp` runs in**, as `homeport link` linked it, like `homeport deploy`, and answers the address (**changes it**) |
 | `create_app` | creates an app in a team (its name), deployed from your computer, and links the folder `homeport mcp` runs in to it when nothing links it yet (**changes it**) |
+| `list_deploys` | an environment's newest deploys and builds, and why one failed (reads) |
 | `deploy_status` | a build's status and log, then its release's (reads) |
 | `runtime_logs` | an environment's runtime logs (reads) |
 | `list_variables` | an environment's variables, **names only**, and what each file variable is (reads) |
@@ -260,7 +261,7 @@ Cursor (`~/.cursor/mcp.json`, or `.cursor/mcp.json` in a project):
 | `get_database` | an environment's database, never its password (reads) |
 | `create_database`, `attach_database`, `detach_database` | its database (**change it**) |
 | `usage` | a team's month so far and its estimate (reads) |
-| `list_domains`, `get_domain` | an app's platform domains, their status and DNS records (reads) |
+| `list_domains`, `get_domain` | an app's own domains and its platform domains, their status and DNS records (reads) |
 | `queue_status` | an environment's queue: how it runs, what's waiting, its recent drains (reads) |
 | `add_domain` | adds a platform domain to an app (**changes it**) |
 | `run_command` | runs a command once in an environment's live release, like `homeport run`; waits up to 50 seconds, then answers where to read on (**changes it**) |

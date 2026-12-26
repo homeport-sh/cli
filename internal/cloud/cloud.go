@@ -47,6 +47,9 @@ type Client struct {
 	// Timeout is a call's longest (0: 30s); queueing a deploy, which waits
 	// for its upload to be checked, gets DeployTimeout
 	Timeout time.Duration
+	// Transport carries its calls (nil: the network): homeport's own server
+	// answers them itself
+	Transport http.RoundTripper
 }
 
 // DeployTimeout is how long queueing a deploy may take: its upload is
@@ -54,10 +57,11 @@ type Client struct {
 const DeployTimeout = 10 * time.Minute
 
 func (c *Client) http() *http.Client {
+	t := 30 * time.Second
 	if c.Timeout > 0 {
-		return &http.Client{Timeout: c.Timeout}
+		t = c.Timeout
 	}
-	return &http.Client{Timeout: 30 * time.Second}
+	return &http.Client{Timeout: t, Transport: c.Transport}
 }
 
 // call sends in (nil: none) as JSON and decodes a 2xx answer into out (nil:
@@ -286,6 +290,21 @@ type App struct {
 	Deploys []Deploy
 }
 
+// Address is where a is reached: a private one by the team's apps alone.
+func (a App) Address() string { return Address(a.ProjectName, a.Domain, a.Private) }
+
+// Address is where project's environment at domain is reached: a private
+// one's by the team's own apps ("" nowhere: it has no web).
+func Address(project, domain string, private bool) string {
+	switch {
+	case private:
+		return "http://" + project + ".internal"
+	case domain != "":
+		return "https://" + domain
+	}
+	return ""
+}
+
 // Apps are a team's environments.
 func (c *Client) Apps(ctx context.Context, team string) ([]App, error) {
 	var out []App
@@ -398,6 +417,29 @@ func (c *Client) DeployStatus(ctx context.Context, team, deploy string) (*Deploy
 	var out Deploy
 	err := c.call(ctx, "GET", "/v1/cli/teams/"+url.PathEscape(team)+"/deploys/"+url.PathEscape(deploy), nil, &out)
 	return &out, err
+}
+
+// Attempt is a deploy, or a build with none: queued, running, or ended
+// before it had one.
+type Attempt struct {
+	Build      string     `json:"build,omitempty"`  // its hosted build, if one made it
+	Deploy     string     `json:"deploy,omitempty"` // "" a build with no deploy
+	Status     string     `json:"status"`
+	Why        string     `json:"why,omitempty"` // it failed
+	Commit     string     `json:"commit"`
+	Ref        string     `json:"ref"`
+	CreatedAt  time.Time  `json:"created_at"`
+	FinishedAt *time.Time `json:"finished_at,omitempty"`
+}
+
+// Attempts are an environment's newest deploys, and its builds with none,
+// newest first.
+func (c *Client) Attempts(ctx context.Context, team, app string) ([]Attempt, error) {
+	var out struct {
+		Deploys []Attempt `json:"deploys"`
+	}
+	err := c.call(ctx, "GET", appPath(team, app)+"/deploys", nil, &out)
+	return out.Deploys, err
 }
 
 // NewToken is a token made for CI: shown once.
@@ -845,6 +887,15 @@ func (c *Client) SwitchDomainProxy(ctx context.Context, team, app, domain string
 	}
 	err := c.call(ctx, "POST", appPath(team, app)+"/custom-domains/"+url.PathEscape(domain)+"/proxy", map[string]bool{"on": on}, &out)
 	return out.URL, err
+}
+
+// DomainName is typed as a domain's name, or why it isn't one.
+func DomainName(typed string) (string, error) {
+	d := strings.TrimSuffix(strings.ToLower(strings.TrimSpace(typed)), ".")
+	if d == "" || strings.ContainsAny(d, "/:@?# \t") || strings.Contains(d, "..") {
+		return "", fmt.Errorf("%q isn't a domain: the name alone, as shop.example.com", typed)
+	}
+	return d, nil
 }
 
 // AddDomain adds an app a platform domain - a root's www. (a www.'s root)
