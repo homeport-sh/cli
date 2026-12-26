@@ -20,7 +20,7 @@ import (
 // Where is how a tool names an environment: by team, app and environment.
 type Where struct {
 	Team        string `json:"team,omitempty" jsonschema:"the team's address (slug), as list_apps says it; with app"`
-	App         string `json:"app,omitempty" jsonschema:"the app's name; left out, homeport mcp takes the app its folder is linked to (homeport link)"`
+	App         string `json:"app,omitempty" jsonschema:"the app's name, as list_apps says it (from a folder linked with homeport link, it may be left out)"`
 	Environment string `json:"environment,omitempty" jsonschema:"the environment (default production)"`
 }
 
