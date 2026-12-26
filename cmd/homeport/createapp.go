@@ -44,18 +44,6 @@ func keptPrivate(t *target) error {
 	return usageErr("%s/%s is public, and --private only makes a new app private: change this one in its Settings on the dashboard", t.link.TeamSlug, t.link.Project)
 }
 
-// address is where an environment is reached: a private app's by the
-// team's own apps ("" when it has none).
-func address(project, domain string, private bool) string {
-	switch {
-	case private:
-		return "http://" + project + ".internal"
-	case domain != "":
-		return "https://" + domain
-	}
-	return ""
-}
-
 // errNotCreated is a person's no to making an app: nothing more to do.
 var errNotCreated = errors.New("not created")
 

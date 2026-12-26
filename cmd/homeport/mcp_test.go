@@ -64,7 +64,7 @@ func callTool(t *testing.T, cs *mcp.ClientSession, name string, args map[string]
 }
 
 var (
-	readTools  = []string{"list_apps", "deploy_status", "runtime_logs", "list_variables", "get_database", "usage", "list_domains", "get_domain", "queue_status", "command_status"}
+	readTools  = []string{"list_apps", "list_deploys", "deploy_status", "runtime_logs", "list_variables", "get_database", "usage", "list_domains", "get_domain", "queue_status", "command_status"}
 	writeTools = []string{"deploy", "create_app", "set_variables", "unset_variables", "create_database", "attach_database", "detach_database", "add_domain", "run_command"}
 )
 

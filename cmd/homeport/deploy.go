@@ -258,7 +258,7 @@ func (a *app) followDeploy(ctx context.Context, c *cloud.Client, t *target, depl
 			if err == nil && app.Domain != "" {
 				t.domain, t.private = app.Domain, app.Private
 			}
-			switch at := address(l.Project, t.domain, t.private); {
+			switch at := cloud.Address(l.Project, t.domain, t.private); {
 			case t.private:
 				fmt.Fprintf(a.out, "Live: %s, for %s's own apps alone\n", at, l.TeamSlug)
 			case at != "":
