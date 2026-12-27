@@ -81,6 +81,8 @@ func TestTheMCPToolsSayWhatTheyChange(t *testing.T) {
 		got[tool.Name] = tool
 		if tool.Description == "" || tool.Annotations == nil {
 			t.Errorf("%s says nothing of itself", tool.Name)
+		} else if tool.Title == "" && tool.Annotations.Title == "" {
+			t.Errorf("%s has no title", tool.Name)
 		}
 		for _, banned := range []string{"delete", "remove_domain", "reveal"} {
 			if strings.Contains(tool.Name, banned) {

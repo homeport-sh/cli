@@ -76,6 +76,10 @@ func TestEverySharedToolOnlyLooks(t *testing.T) {
 		if tool.Annotations == nil || !tool.Annotations.ReadOnlyHint {
 			t.Errorf("%s isn't marked as only looking", tool.Name)
 		}
+		// what Claude and ChatGPT show people in the name's place
+		if tool.Title == "" {
+			t.Errorf("%s has no title", tool.Name)
+		}
 		args := map[string]any{"team": "acme", "app": "shop"}
 		switch tool.Name {
 		case "list_apps":
