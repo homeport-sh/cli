@@ -878,6 +878,21 @@ func (c *Client) CustomDomains(ctx context.Context, team, app string) ([]CustomD
 	return out.Domains, err
 }
 
+// CustomDomain is one of an app's own domains, or nil if it has no such one:
+// its tenants' are Domain's.
+func (c *Client) CustomDomain(ctx context.Context, team, app, domain string) (*CustomDomain, error) {
+	own, err := c.CustomDomains(ctx, team, app)
+	if err != nil {
+		return nil, err
+	}
+	for i := range own {
+		if own[i].Domain == domain {
+			return &own[i], nil
+		}
+	}
+	return nil, nil
+}
+
 // SwitchDomainProxy is the link that puts one of an app's own live domains
 // behind its DNS provider's proxy (on), or takes it out: a person follows
 // it, signs in there, and confirms. Only a person's sign-in gets one.

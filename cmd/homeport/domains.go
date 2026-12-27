@@ -93,19 +93,7 @@ func (a *app) domainsLs(ctx context.Context, args []string) error {
 	if len(own) > 0 {
 		rows := [][]string{{"DOMAIN", "STATUS", "REACHED", "NOTE"}}
 		for _, d := range own {
-			reached, why := "", d.Why
-			if d.Status == "live" {
-				reached, why = "direct", d.Unrouted
-				if d.Proxied {
-					reached = "proxied"
-				}
-			}
-			if d.RedirectTo != "" {
-				why = "→ " + d.RedirectTo
-			}
-			if d.MissingCompanion != "" {
-				why = strings.TrimPrefix(why+"; ", "; ") + d.MissingCompanion + " points here but isn't added (HTTPS fails there): add it as a redirect on the Domains tab"
-			}
+			reached, why := ownDomainNote(d)
 			rows = append(rows, []string{d.Domain, d.Status, reached, why})
 		}
 		if err := a.table(rows); err != nil {
@@ -181,8 +169,27 @@ func (a *app) domainsAdd(ctx context.Context, args []string) error {
 	return nil
 }
 
-// domainsGet is `homeport domains get <domain>`: its status, why it isn't
-// live, and its DNS records.
+// ownDomainNote is how one of an app's own domains is reached, and what
+// there is to know or do about it.
+func ownDomainNote(d cloud.CustomDomain) (reached, why string) {
+	why = d.Why
+	if d.Status == "live" {
+		reached, why = "direct", d.Unrouted
+		if d.Proxied {
+			reached = "proxied"
+		}
+	}
+	if d.RedirectTo != "" {
+		why = "→ " + d.RedirectTo
+	}
+	if d.MissingCompanion != "" {
+		why = strings.TrimPrefix(why+"; ", "; ") + d.MissingCompanion + " points here but isn't added (HTTPS fails there): add it as a redirect on the Domains tab"
+	}
+	return reached, why
+}
+
+// domainsGet is `homeport domains get <domain>`: its status and why it isn't
+// live, and a platform domain's DNS records.
 func (a *app) domainsGet(ctx context.Context, args []string) error {
 	fs, f := a.envFlagSet("domains get")
 	pos, err := parseMixed(fs, args)
@@ -196,6 +203,15 @@ func (a *app) domainsGet(ctx context.Context, args []string) error {
 	c, t, _, err := a.envTarget(ctx, f)
 	if err != nil {
 		return err
+	}
+	own, err := c.CustomDomain(ctx, t.link.Team, t.link.App, name)
+	if err != nil {
+		return err
+	}
+	if own != nil {
+		fmt.Fprintf(a.out, "%s on %s\n", own.Domain, envWhere(t))
+		reached, why := ownDomainNote(*own)
+		return a.table([][]string{{"STATUS", "REACHED", "NOTE"}, {own.Status, reached, why}})
 	}
 	d, err := c.Domain(ctx, t.link.Team, t.link.App, name)
 	if err != nil {
