@@ -159,3 +159,22 @@ func TestAnAppIsNamedNeverGuessed(t *testing.T) {
 		t.Errorf("read logs of an app nobody named: %v", a.asked)
 	}
 }
+
+// Checking one finds it whichever kind it is: the app's own, or a tenant's.
+func TestADomainOfEitherKindIsChecked(t *testing.T) {
+	const p = "/v1/cli/teams/t1/apps/a1"
+	a := &api{answers: map[string]string{
+		"/v1/cli/whoami": who, "/v1/cli/teams/t1/apps": apps,
+		p + "/custom-domains":      `{"domains":[{"domain":"acme.com","status":"live"}]}`,
+		p + "/domains/tenant.test": `{"domain":"tenant.test","status":"pending"}`,
+	}}
+	cs := session(t, a)
+	for domain, want := range map[string]string{"Acme.com": `"status": "live"`, "tenant.test": `"status": "pending"`} {
+		if text, isErr := call(t, cs, "get_domain", map[string]any{"team": "acme", "app": "shop", "domain": domain}); isErr || !strings.Contains(text, want) {
+			t.Errorf("%s: %v %s", domain, isErr, text)
+		}
+	}
+	if text, isErr := call(t, cs, "get_domain", map[string]any{"team": "acme", "app": "shop", "domain": "nobodys.test"}); !isErr {
+		t.Errorf("one it doesn't have: %s", text)
+	}
+}

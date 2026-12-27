@@ -230,6 +230,12 @@ func TestDomainsLsListsTheAppsOwnDomains(t *testing.T) {
 		t.Errorf("ls said it has no domains: %s", said)
 	}
 
+	// one of them alone says the same
+	h.out.Reset()
+	if code := h.run("domains", "get", "New.example.com"); code != 0 || !strings.Contains(h.said(), "pending") || !strings.Contains(h.said(), "it points at 192.0.2.1") {
+		t.Fatalf("get: %d %s", code, h.said())
+	}
+
 	// neither kind: what adds each
 	f.customDomains = nil
 	h.out.Reset()

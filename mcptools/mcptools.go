@@ -305,7 +305,7 @@ func Add(s *mcp.Server, client Client, at Find) {
 		Domain string `json:"domain" jsonschema:"the domain, the name alone: shop.example.com"`
 	}
 	mcp.AddTool(s, &mcp.Tool{Name: "get_domain", Title: "Check a domain", Annotations: ReadOnly,
-		Description: "Shows one of an app's platform domains: its status, why it isn't live, and the DNS records to set. Changes nothing."},
+		Description: "Shows one of an app's domains, its own or a platform domain (a tenant's): its status, why it isn't live, and a platform domain's DNS records to set. Changes nothing."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in domainIn) (*mcp.CallToolResult, any, error) {
 			name, err := cloud.DomainName(in.Domain)
 			if err != nil {
@@ -314,6 +314,13 @@ func Add(s *mcp.Server, client Client, at Find) {
 			c, e, err := at(ctx, in.Where)
 			if err != nil {
 				return Refused(err)
+			}
+			own, err := c.CustomDomain(ctx, e.Team, e.App, name)
+			if err != nil {
+				return Refused(err)
+			}
+			if own != nil {
+				return Result(own)
 			}
 			d, err := c.Domain(ctx, e.Team, e.App, name)
 			if err != nil {
