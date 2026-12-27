@@ -73,6 +73,19 @@ func TestEverySharedToolOnlyLooks(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, tool := range res.Tools {
+		// a description says what the tool does: Anthropic's directory takes
+		// none that say how to behave, or that send the model to another tool
+		says := strings.ToLower(tool.Description)
+		for _, other := range res.Tools {
+			if strings.Contains(says, other.Name) && strings.Contains(other.Name, "_") {
+				t.Errorf("%s's description names %s", tool.Name, other.Name)
+			}
+		}
+		for _, not := range []string{"start here", "instruction"} {
+			if strings.Contains(says, not) {
+				t.Errorf("%s's description says %q", tool.Name, not)
+			}
+		}
 		if tool.Annotations == nil || !tool.Annotations.ReadOnlyHint {
 			t.Errorf("%s isn't marked as only looking", tool.Name)
 		}
