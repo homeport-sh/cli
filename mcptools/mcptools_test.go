@@ -86,6 +86,10 @@ func TestEverySharedToolOnlyLooks(t *testing.T) {
 				t.Errorf("%s's description says %q", tool.Name, not)
 			}
 		}
+		// OpenAI's directory wants all three said, false ones too
+		if h := tool.Annotations; h == nil || h.DestructiveHint == nil || *h.DestructiveHint || h.OpenWorldHint == nil || *h.OpenWorldHint {
+			t.Errorf("%s: safety labels %+v", tool.Name, h)
+		}
 		if tool.Annotations == nil || !tool.Annotations.ReadOnlyHint {
 			t.Errorf("%s isn't marked as only looking", tool.Name)
 		}

@@ -34,8 +34,9 @@ type Client func(context.Context) (*cloud.Client, error)
 // Find is the environment a Where names, and the client to reach it.
 type Find func(context.Context, Where) (*cloud.Client, Env, error)
 
-// ReadOnly marks a tool that changes nothing.
-var ReadOnly = &mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: new(bool)}
+// ReadOnly marks a tool that changes nothing: every label said, as an unsaid
+// DestructiveHint counts as true.
+var ReadOnly = &mcp.ToolAnnotations{ReadOnlyHint: true, DestructiveHint: new(bool), OpenWorldHint: new(bool)}
 
 // Result is a tool's answer: v as JSON.
 func Result(v any) (*mcp.CallToolResult, any, error) {
